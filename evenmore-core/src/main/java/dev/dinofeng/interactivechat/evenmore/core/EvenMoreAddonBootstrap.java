@@ -77,6 +77,13 @@ public final class EvenMoreAddonBootstrap {
 
     public void reload() {
         loadConfig();
+        if (moduleManager.getRecord("discordsrv").isPresent()) {
+            if (config.getBoolean("Modules.DiscordSRV.Enabled", true)) {
+                moduleManager.reloadModule("discordsrv");
+            } else {
+                moduleManager.disableModule("discordsrv");
+            }
+        }
         if (config.getBoolean("Modules.PlayerVaultX.Enabled", true)) {
             moduleManager.reloadModule("playervaultx");
         } else {

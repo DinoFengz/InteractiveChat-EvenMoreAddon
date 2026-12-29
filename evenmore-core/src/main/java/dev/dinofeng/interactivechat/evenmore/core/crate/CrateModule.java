@@ -47,6 +47,7 @@ public final class CrateModule implements AddonModule {
     private final CrateProvider excellentCrates = new ExcellentCratesProvider();
     private final CrateProvider crazyCrates = new CrazyCratesProvider();
     private final CrateProvider crateReloaded = new CrateReloadedProvider();
+    private final CrateOpenEventBridge openEventBridge;
 
     private Pattern cratePattern = Pattern.compile("(?i)\\[crate:([a-zA-Z0-9_-]+)\\]");
     private Pattern crateKeyPattern = Pattern.compile("(?i)\\[cratekey:([a-zA-Z0-9_-]+)\\]");
@@ -60,6 +61,7 @@ public final class CrateModule implements AddonModule {
     public CrateModule(EvenMoreAddonAPI api, Supplier<YamlConfiguration> configSupplier) {
         this.api = api;
         this.configSupplier = configSupplier;
+        this.openEventBridge = new CrateOpenEventBridge(api);
     }
 
     @Override
@@ -87,6 +89,11 @@ public final class CrateModule implements AddonModule {
         api.registerPlaceholder(new CratePlaceholder());
         api.registerPlaceholder(new CrateKeyPlaceholder());
         api.registerPlaceholder(new AllKeysPlaceholder());
+
+        int hookedEvents = openEventBridge.registerAll(owner);
+        if (hookedEvents > 0) {
+            owner.getLogger().info("[EvenMoreAddon] Hooked " + hookedEvents + " crate-open event listener(s) for Discord notifications.");
+        }
     }
 
     @Override
@@ -107,6 +114,7 @@ public final class CrateModule implements AddonModule {
 
     @Override
     public void onDisable() {
+        openEventBridge.unregisterAll();
         api.unregisterPlaceholder("crates:crate");
         api.unregisterPlaceholder("crates:key");
         api.unregisterPlaceholder("crates:keys");

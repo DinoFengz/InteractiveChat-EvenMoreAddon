@@ -1,6 +1,8 @@
 package dev.dinofeng.interactivechat.evenmore.api;
 
 import dev.dinofeng.interactivechat.evenmore.api.animation.AnimationPredicate;
+import dev.dinofeng.interactivechat.evenmore.api.crate.CrateOpenListener;
+import dev.dinofeng.interactivechat.evenmore.api.crate.CrateOpenRecord;
 import dev.dinofeng.interactivechat.evenmore.api.crate.CrateProvider;
 import dev.dinofeng.interactivechat.evenmore.api.module.AddonModule;
 import dev.dinofeng.interactivechat.evenmore.api.placeholder.ChatPlaceholderProvider;
@@ -31,6 +33,7 @@ public final class EvenMoreAddonAPI {
     private final List<ChatPlaceholderProvider> placeholderProviders = new CopyOnWriteArrayList<>();
     private final Map<String, VaultProvider> vaultProviders = new ConcurrentHashMap<>();
     private final Map<String, CrateProvider> crateProviders = new ConcurrentHashMap<>();
+    private final List<CrateOpenListener> crateOpenListeners = new CopyOnWriteArrayList<>();
     private final List<AnimationPredicate> animationPredicates = new CopyOnWriteArrayList<>();
     private final Map<String, ResourcePackProvider> resourcePackProviders = new ConcurrentHashMap<>();
 
@@ -139,6 +142,30 @@ public final class EvenMoreAddonAPI {
         return crateProviders.values().stream()
                 .filter(CrateProvider::isAvailable)
                 .collect(Collectors.toList());
+    }
+
+    // ---- Crate Open Notifications ----
+
+    public void registerCrateOpenListener(CrateOpenListener listener) {
+        if (listener != null) {
+            crateOpenListeners.add(listener);
+        }
+    }
+
+    public boolean unregisterCrateOpenListener(CrateOpenListener listener) {
+        return listener != null && crateOpenListeners.remove(listener);
+    }
+
+    public void fireCrateOpen(CrateOpenRecord record) {
+        if (record == null) {
+            return;
+        }
+        for (CrateOpenListener listener : crateOpenListeners) {
+            try {
+                listener.onCrateOpen(record);
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     // ---- Animation Predicates ----

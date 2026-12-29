@@ -14,11 +14,11 @@ Instead of juggling separate addons, outdated patches, and manual resource pack 
 
 | Feature | What It Does |
 | --- | --- |
-| **DiscordSRV Embed Fix** | Fixes `IllegalArgumentException: Title cannot be longer than 256 characters` and automatically strips unparsed MiniMessage tags (`<obfuscated>`, `<bold>`, `<c:#RRGGBB>`, etc.) before sending to Discord. |
+| **DiscordSRV AddonPlus** *(optional module)* | Only activated if **DiscordSRV** is installed. Fixes `Title cannot be longer than 256 characters`, strips unparsed MiniMessage tags, and relays InteractiveChat placeholders/embeds to Discord. |
 | **Animated GIF Tooltips** | Automatically detects `&k` / `<obfuscated>` text (and custom API `AnimationPredicate`s) in item tooltips and hover text, rendering looping **GIF** attachments (`ToolTip.gif`) with graceful fallback to PNG if static or oversized. |
 | **Nexo & ItemsAdder Auto-Packs** | Automatically detects and loads local generated packs (`plugins/Nexo/pack/` and `plugins/ItemsAdder/output/generated.zip`, with URL fallback) and **auto-reloads textures** when Nexo or ItemsAdder finishes generating/reloading packs. |
 | **PlayerVaultsX Support** | Lets players share virtual vaults in chat (`[vault1]`, `[vault2]`, `[pv1]`, etc.) with clickable read-only anti-dupe GUI previews in-game and Discord inventory embeds with slot inspection dropdowns. |
-| **Mainstream Crates Support** | Supports **ExcellentCrates**, **CrazyCrates**, and **CrateReloaded** out of the box (plus custom plugins via API) to share crate rewards and virtual key counts in chat & Discord. |
+| **Mainstream Crates Support** | Supports **ExcellentCrates**, **CrazyCrates**, and **CrateReloaded** out of the box (plus custom plugins via API) to share crate rewards/keys in chat AND automatically send **Discord embed notifications when players open crates and win rewards** (with reward item icon + animated GIF tooltip). |
 | **Full Hot-Plug Support** | Cleanly unregisters DiscordSRV subscriptions, JDA listeners, Bukkit listeners, services, scheduled tasks, thread pools, and external classloaders on `onDisable()` — safe to hot-load/reload with PlugMan/PlugManX, AND supports hot-loading external addon module JARs from `modules/`. |
 | **Open Developer API** | Clean Java API (`dev.dinofeng.interactivechat.evenmore.api`) to register custom chat placeholders, vault backends, crate backends, animated tooltip detectors, resource pack sources, and hot-loadable modules. |
 
@@ -27,7 +27,7 @@ Instead of juggling separate addons, outdated patches, and manual resource pack 
 ## Installation
 
 1. **Remove** `InteractiveChatDiscordSrvAddon-*.jar` if installed.
-2. Make sure **InteractiveChat** and **DiscordSRV** are installed.
+2. Make sure **InteractiveChat** is installed (**DiscordSRV is optional** — if missing, the `discordsrv` module is automatically skipped while PlayerVaultsX, Crates, and the Open API stay active).
 3. Place `InteractiveChat-EvenMoreAddon-1.0.0.jar` into `plugins/`.
 4. *(Optional)* Install any supported integrations (`PlayerVaultsX`, `ExcellentCrates`, `CrazyCrates`, `CrateReloaded`, `Nexo`, `ItemsAdder`, `ImageFrame`, `CraftEngine`).
 5. Start the server (or hot-load it). Config files are generated in `plugins/InteractiveChatEvenMoreAddon/`:
@@ -132,5 +132,5 @@ Output JAR: `evenmore-bundle/build/libs/InteractiveChat-EvenMoreAddon-1.0.0.jar`
 
 ## Dependencies
 
-- **Required:** [InteractiveChat](https://www.spigotmc.org/resources/75870/), [DiscordSRV](https://www.spigotmc.org/resources/discordsrv.18494/)
-- **Optional (`softdepend`):** PlayerVaultsX, ExcellentCrates, CrazyCrates, CrateReloaded, Nexo, ItemsAdder, ImageFrame, CraftEngine
+- **Required:** [InteractiveChat](https://www.spigotmc.org/resources/75870/)
+- **Optional (`softdepend`):** [DiscordSRV](https://www.spigotmc.org/resources/discordsrv.18494/), PlayerVaultsX, ExcellentCrates, CrazyCrates, CrateReloaded, Nexo, ItemsAdder, ImageFrame, CraftEngine

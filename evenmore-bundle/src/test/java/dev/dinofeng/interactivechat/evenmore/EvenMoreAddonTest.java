@@ -9,6 +9,7 @@ import com.loohp.interactivechatdiscordsrvaddon.utils.AnimationDetector;
 import com.loohp.interactivechatdiscordsrvaddon.utils.DiscordTextSanitizer;
 import dev.dinofeng.interactivechat.evenmore.api.EvenMoreAddonAPI;
 import dev.dinofeng.interactivechat.evenmore.api.crate.CrateInfo;
+import dev.dinofeng.interactivechat.evenmore.api.crate.CrateOpenRecord;
 import dev.dinofeng.interactivechat.evenmore.api.crate.CrateProvider;
 import dev.dinofeng.interactivechat.evenmore.api.placeholder.ChatPlaceholderContext;
 import dev.dinofeng.interactivechat.evenmore.api.placeholder.ChatPlaceholderProvider;
@@ -146,6 +147,11 @@ public class EvenMoreAddonTest {
         assertTrue(api.getAvailableCrateProviders().get(0).getCrate("vote").isPresent());
         assertTrue(api.unregisterCrateProvider("mockcrates"));
         assertTrue(api.getAvailableCrateProviders().isEmpty());
+
+        final String[] captured = new String[1];
+        api.registerCrateOpenListener(record -> captured[0] = record.getPlayerName() + ":" + record.getCrateName() + ":" + record.getRewardName());
+        api.fireCrateOpen(new CrateOpenRecord("excellentcrates", java.util.UUID.randomUUID(), "Dino", "vote", "Vote Crate", "Diamond", 12.5, null));
+        assertEquals("Dino:Vote Crate:Diamond", captured[0]);
     }
 
 }

@@ -8,6 +8,10 @@ Settings:
   SnapshotExpireSeconds: 300
 
 Modules:
+  DiscordSRV:
+    # Optional sub-module: only activated if DiscordSRV is installed
+    Enabled: true
+
   PlayerVaultX:
     Enabled: true
     # Capturing group 1 MUST be the vault number
@@ -31,3 +35,12 @@ Modules:
     CrateKeyReplaceText: '&f[&e{Player}: {Amount}x {Crate} Key&f]'
     AllKeysReplaceText: '&f[&e{Player}''s Keys: {Total}&f]'
     EmbedColor: '#FF69B4'
+    # Send a Discord embed notification whenever a player opens a crate and wins a reward
+    DiscordNotify:
+      Enabled: true
+      # DiscordSRV channel name (e.g. global) OR a Discord channel ID (numeric)
+      Channel: 'global'
+      ShowRewardImage: true
+      EmbedColor: '#FF69B4'
+      Title: '{Player} opened {Crate}!'
+      Description: 'Won **{Reward}** ({Chance}%)'

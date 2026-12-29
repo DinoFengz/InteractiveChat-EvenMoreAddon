@@ -49,17 +49,11 @@ import com.loohp.interactivechatdiscordsrvaddon.hooks.nexo.NexoHook;
 import com.loohp.interactivechatdiscordsrvaddon.hooks.ResourcePackAutoReloadListener;
 import dev.dinofeng.interactivechat.evenmore.api.EvenMoreAddonAPI;
 import dev.dinofeng.interactivechat.evenmore.api.resourcepack.ResourcePackProvider;
+import dev.dinofeng.interactivechat.evenmore.bundle.DiscordSrvModule;
 import dev.dinofeng.interactivechat.evenmore.core.EvenMoreAddonBootstrap;
-import github.scarsz.discordsrv.util.DiscordUtil;
 import org.bukkit.event.HandlerList;
 import com.loohp.interactivechatdiscordsrvaddon.hooks.imageframe.ImageFrameEvents;
-import com.loohp.interactivechatdiscordsrvaddon.listeners.DiscordCommandEvents;
-import com.loohp.interactivechatdiscordsrvaddon.listeners.DiscordInteractionEvents;
-import com.loohp.interactivechatdiscordsrvaddon.listeners.DiscordReadyEvents;
 import com.loohp.interactivechatdiscordsrvaddon.listeners.ICPlayerEvents;
-import com.loohp.interactivechatdiscordsrvaddon.listeners.InboundToGameEvents;
-import com.loohp.interactivechatdiscordsrvaddon.listeners.LegacyDiscordCommandEvents;
-import com.loohp.interactivechatdiscordsrvaddon.listeners.OutboundToDiscordEvents;
 import com.loohp.interactivechatdiscordsrvaddon.metrics.Charts;
 import com.loohp.interactivechatdiscordsrvaddon.metrics.Metrics;
 import com.loohp.interactivechatdiscordsrvaddon.registry.InteractiveChatRegistry;
@@ -84,7 +78,6 @@ import com.loohp.interactivechatdiscordsrvaddon.utils.TranslationKeyUtils;
 import github.scarsz.discordsrv.DiscordSRV;
 import github.scarsz.discordsrv.api.ListenerPriority;
 import github.scarsz.discordsrv.dependencies.jda.api.Permission;
-import github.scarsz.discordsrv.dependencies.jda.api.requests.GatewayIntent;
 import java.util.stream.Collectors;
 import net.md_5.bungee.api.ChatColor;
 import org.bukkit.Bukkit;
@@ -126,14 +119,7 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
     public static final int BSTATS_PLUGIN_ID = 8863;
     public static final String CONFIG_ID = "interactivechatdiscordsrvaddon_config";
 
-    public static final List<Permission> requiredPermissions = Collections.unmodifiableList(Arrays.asList(
-        Permission.MESSAGE_READ,
-        Permission.MESSAGE_WRITE,
-        Permission.MESSAGE_MANAGE,
-        Permission.MESSAGE_EMBED_LINKS,
-        Permission.MESSAGE_ATTACH_FILES,
-        Permission.MANAGE_WEBHOOKS
-    ));
+    public static List<Permission> requiredPermissions = Collections.emptyList();
 
     public static InteractiveChatDiscordSrvAddon plugin;
     public static InteractiveChat interactivechat;
@@ -157,9 +143,9 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
     public AtomicLong attachmentImageCounter = new AtomicLong(0);
     public AtomicLong imagesViewedCounter = new AtomicLong(0);
     public Queue<Integer> playerModelRenderingTimes = new ConcurrentLinkedQueue<>();
-    public ListenerPriority gameToDiscordPriority = ListenerPriority.HIGHEST;
-    public ListenerPriority ventureChatToDiscordPriority = ListenerPriority.HIGHEST;
-    public ListenerPriority discordToGamePriority = ListenerPriority.HIGH;
+    public ListenerPriority gameToDiscordPriority;
+    public ListenerPriority ventureChatToDiscordPriority;
+    public ListenerPriority discordToGamePriority;
     public boolean itemImage = true;
     public boolean invImage = true;
     public boolean enderImage = true;
@@ -280,7 +266,16 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
     public boolean nexoUseLocalPack = true;
     public boolean autoReloadOnCustomPackUpdate = true;
     private EvenMoreAddonBootstrap evenMoreBootstrap;
-    private final List<Object> discordSrvSubscriptions = new ArrayList<>();
+    private DiscordSrvModule discordSrvModule;
+    private boolean discordRuntimeInitialized = false;
+
+    public static boolean isDiscordSrvPresent() {
+        try {
+            return Bukkit.getServer() != null && Bukkit.getPluginManager().getPlugin("DiscordSRV") != null;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
     public String alternateResourcePackURL = "";
     public String alternateResourcePackHash = "";
     public boolean optifineCustomTextures = true;
@@ -332,27 +327,58 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
 
     @Override
     public void onLoad() {
-        DiscordSRV.api.requireIntent(GatewayIntent.GUILD_MESSAGE_REACTIONS);
-        DiscordSRV.api.subscribe(new DiscordCommandEvents());
+        if (isDiscordSrvPresent()) {
+            try {
+                discordSrvModule = new DiscordSrvModule(this);
+                discordSrvModule.onLoadPhase();
+            } catch (Throwable t) {
+                getLogger().warning("[EvenMoreAddon] DiscordSRV pre-load hook skipped: " + t.getMessage());
+                discordSrvModule = null;
+            }
+        }
     }
 
     @Override
     public void onEnable() {
         plugin = this;
         interactivechat = InteractiveChat.plugin;
-        discordsrv = DiscordSRV.getPlugin();
 
         if (!getDataFolder().exists()) {
             getDataFolder().mkdirs();
         }
 
+        // Always initialize EvenMoreAddon open API & hot-pluggable modules (works with OR without DiscordSRV!)
+        this.evenMoreBootstrap = new EvenMoreAddonBootstrap(this);
+        this.evenMoreBootstrap.enable();
+
+        getServer().getPluginManager().registerEvents(this, this);
+
+        if (isDiscordSrvPresent()) {
+            if (discordSrvModule == null) {
+                discordSrvModule = new DiscordSrvModule(this);
+            }
+            this.evenMoreBootstrap.getModuleManager().registerBuiltin(discordSrvModule);
+            if (this.evenMoreBootstrap.getConfig().getBoolean("Modules.DiscordSRV.Enabled", true)) {
+                this.evenMoreBootstrap.getModuleManager().enableModule("discordsrv");
+            } else {
+                getServer().getConsoleSender().sendMessage(ChatColor.YELLOW + "[EvenMoreAddon] DiscordSRV detected, but Modules.DiscordSRV.Enabled is false in evenmore.yml.");
+            }
+        } else {
+            getServer().getConsoleSender().sendMessage(ChatColor.YELLOW + "[EvenMoreAddon] DiscordSRV not installed — running without DiscordSRV module (PlayerVaultsX, Crates, Open API active).");
+        }
+    }
+
+    public void initializeDiscordRuntime() {
+        if (discordRuntimeInitialized) {
+            return;
+        }
+        requiredPermissions = DiscordSrvModule.getRequiredPermissions();
         AssetsDownloader.loadLibraries(getDataFolder());
 
         try {
             Config.loadConfig(CONFIG_ID, new File(getDataFolder(), "config.yml"), getClass().getClassLoader().getResourceAsStream("config.yml"), getClass().getClassLoader().getResourceAsStream("config.yml"), true);
         } catch (IOException e) {
             e.printStackTrace();
-            getServer().getPluginManager().disablePlugin(this);
             return;
         }
         reloadConfig();
@@ -360,30 +386,12 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
         metrics = new Metrics(this, BSTATS_PLUGIN_ID);
         Charts.setup(metrics);
 
-        DiscordReadyEvents readyEvents = new DiscordReadyEvents();
-        LegacyDiscordCommandEvents legacyEvents = new LegacyDiscordCommandEvents();
-        OutboundToDiscordEvents outboundEvents = new OutboundToDiscordEvents();
-        InboundToGameEvents inboundEvents = new InboundToGameEvents();
-        discordSrvSubscriptions.clear();
-        discordSrvSubscriptions.add(readyEvents);
-        discordSrvSubscriptions.add(legacyEvents);
-        discordSrvSubscriptions.add(outboundEvents);
-        discordSrvSubscriptions.add(inboundEvents);
-        for (Object listener : discordSrvSubscriptions) {
-            DiscordSRV.api.subscribe(listener);
-        }
-
-        // Initialize EvenMoreAddon open API & hot-pluggable modules (PlayerVaultsX, Crates, external JARs)
-        this.evenMoreBootstrap = new EvenMoreAddonBootstrap(this);
-        this.evenMoreBootstrap.enable();
-
-        getServer().getPluginManager().registerEvents(this, this);
-        getServer().getPluginManager().registerEvents(new InboundToGameEvents(), this);
-        getServer().getPluginManager().registerEvents(new OutboundToDiscordEvents(), this);
         getServer().getPluginManager().registerEvents(new ICPlayerEvents(), this);
         getServer().getPluginManager().registerEvents(new Debug(), this);
         getServer().getPluginManager().registerEvents(new Updater(), this);
-        getCommand("interactivechatdiscordsrv").setExecutor(new Commands());
+        if (getCommand("interactivechatdiscordsrv") != null) {
+            getCommand("interactivechatdiscordsrv").setExecutor(new Commands());
+        }
 
         File resourcepacks = new File(getDataFolder(), "resourcepacks");
         if (!resourcepacks.exists()) {
@@ -392,9 +400,8 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
                 try {
                     Files.move(resources.toPath(), resourcepacks.toPath(), StandardCopyOption.ATOMIC_MOVE);
                 } catch (IOException e) {
-                    getServer().getConsoleSender().sendMessage(ChatColor.RED + "[ICDiscordSrvAddon] Unable to move folder, are any files opened?");
+                    getServer().getConsoleSender().sendMessage(ChatColor.RED + "[EvenMoreAddon] Unable to move folder, are any files opened?");
                     e.printStackTrace();
-                    getServer().getPluginManager().disablePlugin(this);
                     return;
                 }
             } else {
@@ -407,55 +414,62 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
         }
 
         if (InteractiveChat.isPluginEnabled("ItemsAdder")) {
-            getServer().getConsoleSender().sendMessage(ChatColor.AQUA + "[ICDiscordSrvAddon] InteractiveChat DiscordSRV Addon has hooked into ItemsAdder!");
+            getServer().getConsoleSender().sendMessage(ChatColor.AQUA + "[EvenMoreAddon] Hooked into ItemsAdder!");
             itemsAdderHook = true;
         }
 
         if (InteractiveChat.isPluginEnabled("Nexo")) {
-            getServer().getConsoleSender().sendMessage(ChatColor.AQUA + "[ICDiscordSrvAddon] InteractiveChat DiscordSRV Addon has hooked into Nexo!");
+            getServer().getConsoleSender().sendMessage(ChatColor.AQUA + "[EvenMoreAddon] Hooked into Nexo!");
             nexoHook = true;
         }
 
         if (itemsAdderHook || nexoHook) {
             int registered = new ResourcePackAutoReloadListener(this).registerAll();
             if (registered > 0) {
-                getServer().getConsoleSender().sendMessage(ChatColor.AQUA + "[ICDiscordSrvAddon] Registered " + registered + " auto-reload listener(s) for custom resource packs.");
+                getServer().getConsoleSender().sendMessage(ChatColor.AQUA + "[EvenMoreAddon] Registered " + registered + " auto-reload listener(s) for custom resource packs.");
             }
         }
 
         if (InteractiveChat.isPluginEnabled("ImageFrame")) {
-            getServer().getConsoleSender().sendMessage(ChatColor.AQUA + "[ICDiscordSrvAddon] InteractiveChat DiscordSRV Addon has hooked into ImageFrame!");
+            getServer().getConsoleSender().sendMessage(ChatColor.AQUA + "[EvenMoreAddon] Hooked into ImageFrame!");
             Bukkit.getPluginManager().registerEvents(new ImageFrameEvents(), this);
             imageFrameHook = true;
         }
 
         if (InteractiveChat.isPluginEnabled("CraftEngine")) {
-            getServer().getConsoleSender().sendMessage(ChatColor.AQUA + "[ICDiscordSrvAddon] InteractiveChat DiscordSRV Addon has hooked into CraftEngine");
+            getServer().getConsoleSender().sendMessage(ChatColor.AQUA + "[EvenMoreAddon] Hooked into CraftEngine!");
             craftEngineHook = true;
         }
 
         if (!compatible()) {
-            for (int i = 0; i < 10; i++) {
-                getServer().getConsoleSender().sendMessage(ChatColor.RED + "[ICDiscordSrvAddon] VERSION NOT COMPATIBLE WITH INSTALLED INTERACTIVECHAT VERSION, PLEASE UPDATE BOTH TO LATEST!!!!");
+            for (int i = 0; i < 5; i++) {
+                getServer().getConsoleSender().sendMessage(ChatColor.RED + "[EvenMoreAddon] VERSION NOT COMPATIBLE WITH INSTALLED INTERACTIVECHAT VERSION!");
             }
-            getServer().getPluginManager().disablePlugin(this);
-            return;
         } else {
-            getServer().getConsoleSender().sendMessage(ChatColor.GREEN + "[ICDiscordSrvAddon] InteractiveChat DiscordSRV Addon has been Enabled!");
+            getServer().getConsoleSender().sendMessage(ChatColor.GREEN + "[EvenMoreAddon] DiscordSRV AddonPlus module enabled!");
+        }
+        discordRuntimeInitialized = true;
+    }
+
+    public void startDiscordServices(Object readyEvents) {
+        reloadTextures(false, false);
+        if (modelRenderer == null) {
+            modelRenderer = new ModelRenderer(str -> new ThreadFactoryBuilder().setNameFormat(str).build(), () -> InteractiveChatDiscordSrvAddon.plugin.cacheTimeout, () -> {
+                if (rendererThreads > 0) {
+                    return rendererThreads;
+                }
+                return Runtime.getRuntime().availableProcessors() + rendererThreads;
+            });
+        }
+        if (mediaReadingService == null || mediaReadingService.isShutdown()) {
+            ThreadFactory factory = new ThreadFactoryBuilder().setNameFormat("EvenMoreAddon Async Media Reading Thread #%d").build();
+            mediaReadingService = Executors.newFixedThreadPool(4, factory);
         }
 
-        reloadTextures(false, false);
-        modelRenderer = new ModelRenderer(str -> new ThreadFactoryBuilder().setNameFormat(str).build(), () -> InteractiveChatDiscordSrvAddon.plugin.cacheTimeout, () -> {
-            if (rendererThreads > 0) {
-                return rendererThreads;
-            }
-            return Runtime.getRuntime().availableProcessors() + rendererThreads;
-        });
-
-        ThreadFactory factory = new ThreadFactoryBuilder().setNameFormat("InteractiveChatDiscordSRVAddon Async Media Reading Thread #%d").build();
-        mediaReadingService = Executors.newFixedThreadPool(4, factory);
-
         Scheduler.runTaskTimerAsynchronously(this, () -> {
+            if (!discordRuntimeInitialized || resourceManager == null) {
+                return;
+            }
             for (ICPlayer player : ICPlayerFactory.getOnlineICPlayers()) {
                 cachePlayerSkin(player);
             }
@@ -465,17 +479,47 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
         Scheduler.runTask(this, () -> placeholderCooldownManager = new PlaceholderCooldownManager());
 
         // Support hot-loading via PlugMan / PlugManX after DiscordSRV is already ready
-        if (DiscordSRV.isReady) {
+        if (DiscordSrvModule.isDiscordSrvReady()) {
             Scheduler.runTaskLaterAsynchronously(this, () -> {
-                if (isEnabled()) {
+                if (isEnabled() && discordRuntimeInitialized) {
                     try {
-                        readyEvents.ready();
+                        DiscordSrvModule.triggerReady(readyEvents);
                     } catch (Throwable t) {
                         t.printStackTrace();
                     }
                 }
             }, 20L);
         }
+    }
+
+    public void shutdownDiscordServices() {
+        if (modelRenderer != null) {
+            try {
+                modelRenderer.close();
+            } catch (Throwable ignored) {
+            }
+            modelRenderer = null;
+        }
+        if (mediaReadingService != null) {
+            try {
+                mediaReadingService.shutdownNow();
+            } catch (Throwable ignored) {
+            }
+            mediaReadingService = null;
+        }
+        if (resourceManager != null) {
+            try {
+                resourceManager.close();
+            } catch (Throwable ignored) {
+            }
+            resourceManager = null;
+        }
+        isReady = false;
+        itemsAdderHook = false;
+        nexoHook = false;
+        imageFrameHook = false;
+        craftEngineHook = false;
+        discordRuntimeInitialized = false;
     }
 
     @EventHandler
@@ -512,7 +556,7 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
 
     @Override
     public void onDisable() {
-        // 1. Disable EvenMoreAddon modules, unload external module classloaders, unregister API
+        // 1. Disable all EvenMoreAddon modules (including DiscordSrvModule if active), unload external jars, unregister API
         if (evenMoreBootstrap != null) {
             try {
                 evenMoreBootstrap.disable();
@@ -521,39 +565,12 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
             }
             evenMoreBootstrap = null;
         }
+        discordSrvModule = null;
 
-        // 2. Unsubscribe DiscordSRV API listeners to prevent duplicate events on hot-reload
-        for (Object listener : discordSrvSubscriptions) {
-            try {
-                DiscordSRV.api.unsubscribe(listener);
-            } catch (Throwable ignored) {
-            }
-        }
-        discordSrvSubscriptions.clear();
+        // 2. Cleanly shut down any remaining Discord services if still initialized
+        shutdownDiscordServices();
 
-        // 3. Remove JDA listeners owned by this addon so hot-reload never stacks duplicates
-        try {
-            if (DiscordUtil.getJda() != null) {
-                List<Object> registered = new ArrayList<>(DiscordUtil.getJda().getRegisteredListeners());
-                for (Object listener : registered) {
-                    if (listener != null && listener.getClass().getName().startsWith("com.loohp.interactivechatdiscordsrvaddon.")) {
-                        DiscordUtil.getJda().removeEventListener(listener);
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-
-        // 4. Unregister Discord interactions, Bukkit listeners, and cancel scheduled tasks
-        try {
-            DiscordInteractionEvents.unregisterAll();
-        } catch (Throwable ignored) {
-        }
-        try {
-            OutboundToDiscordEvents.DATA.clear();
-            OutboundToDiscordEvents.RESEND_WITH_ATTACHMENT.clear();
-        } catch (Throwable ignored) {
-        }
+        // 3. Unregister Bukkit listeners, cancel tasks, unregister services
         try {
             HandlerList.unregisterAll((org.bukkit.plugin.Plugin) this);
         } catch (Throwable ignored) {
@@ -567,33 +584,6 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
         } catch (Throwable ignored) {
         }
 
-        // 5. Shut down thread pools & close resource manager cleanly
-        if (modelRenderer != null) {
-            try {
-                modelRenderer.close();
-            } catch (Throwable ignored) {
-            }
-            modelRenderer = null;
-        }
-        if (mediaReadingService != null) {
-            try {
-                mediaReadingService.shutdownNow();
-            } catch (Throwable ignored) {
-            }
-            mediaReadingService = null;
-        }
-        if (resourceManager != null) {
-            try {
-                resourceManager.close();
-            } catch (Throwable ignored) {
-            }
-            resourceManager = null;
-        }
-        isReady = false;
-        itemsAdderHook = false;
-        nexoHook = false;
-        imageFrameHook = false;
-        craftEngineHook = false;
         plugin = null;
         getServer().getConsoleSender().sendMessage(ChatColor.RED + "[EvenMoreAddon] InteractiveChat-EvenMoreAddon has been cleanly disabled!");
     }
@@ -706,9 +696,11 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
 
         embedDeleteAfter = config.getConfiguration().getInt("Settings.EmbedDeleteAfter");
 
-        gameToDiscordPriority = ListenerPriority.valueOf(config.getConfiguration().getString("Settings.ListenerPriorities.GameToDiscord").toUpperCase());
-        ventureChatToDiscordPriority = ListenerPriority.valueOf(config.getConfiguration().getString("Settings.ListenerPriorities.VentureChatToDiscord").toUpperCase());
-        discordToGamePriority = ListenerPriority.valueOf(config.getConfiguration().getString("Settings.ListenerPriorities.DiscordToGame").toUpperCase());
+        if (isDiscordSrvPresent()) {
+            gameToDiscordPriority = (ListenerPriority) DiscordSrvModule.parseListenerPriority(config.getConfiguration().getString("Settings.ListenerPriorities.GameToDiscord"));
+            ventureChatToDiscordPriority = (ListenerPriority) DiscordSrvModule.parseListenerPriority(config.getConfiguration().getString("Settings.ListenerPriorities.VentureChatToDiscord"));
+            discordToGamePriority = (ListenerPriority) DiscordSrvModule.parseListenerPriority(config.getConfiguration().getString("Settings.ListenerPriorities.DiscordToGame"));
+        }
 
         itemDisplaySingle = config.getConfiguration().getString("InventoryImage.Item.EmbedDisplay.Single");
         itemDisplayMultiple = config.getConfiguration().getString("InventoryImage.Item.EmbedDisplay.Multiple");
@@ -838,7 +830,9 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
 
         FontTextureResource.setCacheTime(cacheTimeout);
 
-        discordsrv.reloadRegexes();
+        if (isDiscordSrvPresent()) {
+            DiscordSrvModule.reloadDiscordSrvRegexes();
+        }
     }
 
     public byte[] getExtras(String str) {

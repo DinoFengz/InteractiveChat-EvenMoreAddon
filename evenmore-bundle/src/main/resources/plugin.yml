@@ -6,8 +6,8 @@ folia-supported: true
 author: DinoFeng
 description: An addon bundle for InteractiveChat with DiscordSRV AddonPlus, animated GIF tooltips, Nexo/ItemsAdder auto-packs, PlayerVaultsX, Crates, and an open hot-pluggable API.
 provides: [InteractiveChatDiscordSrvAddon]
-depend: [InteractiveChat, DiscordSRV]
-softdepend: [ItemsAdder, Nexo, ImageFrame, CraftEngine, PlayerVaults, PlayerVaultsX, ExcellentCrates, CrazyCrates, CrateReloaded]
+depend: [InteractiveChat]
+softdepend: [DiscordSRV, ItemsAdder, Nexo, ImageFrame, CraftEngine, PlayerVaults, PlayerVaultsX, ExcellentCrates, CrazyCrates, CrateReloaded]
 prefix: EvenMoreAddon
 
 commands:
