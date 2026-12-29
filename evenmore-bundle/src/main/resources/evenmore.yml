@@ -1,0 +1,33 @@
+# InteractiveChat-EvenMoreAddon Configuration
+# Manage built-in modules, external hot-loaded modules, and open API settings.
+
+Settings:
+  # Automatically scan and hot-load external addon JARs from plugins/InteractiveChatEvenMoreAddon/modules/
+  AutoLoadExternalModules: true
+  # How long (in seconds) clickable chat preview snapshots stay valid in memory
+  SnapshotExpireSeconds: 300
+
+Modules:
+  PlayerVaultX:
+    Enabled: true
+    # Capturing group 1 MUST be the vault number
+    KeywordRegex: '(?i)\[(?:vault|pv)(\d+)\]'
+    MaxVaultNumber: 100
+    RequirePermission: true
+    CheckVaultPermission: true
+    ReplaceText: '&f[&6{Player}''s Vault #{Vault}&f]'
+    InventoryTitle: '&6{Player}''s Vault #{Vault}'
+    HoverText:
+      - '&eClick to preview &6{Player}''s Vault #{Vault}&e!'
+    EmbedColor: '#FFD700'
+
+  Crates:
+    Enabled: true
+    RequirePermission: true
+    CrateRegex: '(?i)\[crate:([a-zA-Z0-9_-]+)\]'
+    CrateKeyRegex: '(?i)\[cratekey:([a-zA-Z0-9_-]+)\]'
+    AllKeysRegex: '(?i)\[keys\]'
+    CrateReplaceText: '&f[&d{Crate} Crate&f]'
+    CrateKeyReplaceText: '&f[&e{Player}: {Amount}x {Crate} Key&f]'
+    AllKeysReplaceText: '&f[&e{Player}''s Keys: {Total}&f]'
+    EmbedColor: '#FF69B4'

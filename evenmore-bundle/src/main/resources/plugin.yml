@@ -1,0 +1,44 @@
+name: InteractiveChatEvenMoreAddon
+version: '${version}'
+main: com.loohp.interactivechatdiscordsrvaddon.InteractiveChatDiscordSrvAddon
+api-version: '1.13'
+folia-supported: true
+author: DinoFeng
+description: An addon bundle for InteractiveChat with DiscordSRV AddonPlus, animated GIF tooltips, Nexo/ItemsAdder auto-packs, PlayerVaultsX, Crates, and an open hot-pluggable API.
+provides: [InteractiveChatDiscordSrvAddon]
+depend: [InteractiveChat, DiscordSRV]
+softdepend: [ItemsAdder, Nexo, ImageFrame, CraftEngine, PlayerVaults, PlayerVaultsX, ExcellentCrates, CrazyCrates, CrateReloaded]
+prefix: EvenMoreAddon
+
+commands:
+  interactivechatdiscordsrv:
+    usage: /<command>
+    aliases: [icd]
+    description: DiscordSRV Addon main command
+  ema:
+    usage: /<command> <status|reload|module|view>
+    aliases: [evenmore]
+    description: InteractiveChat-EvenMoreAddon management & preview command
+
+permissions:
+  interactivechatdiscordsrv.reloadconfig:
+    description: Allows you to reload the Discord addon config
+    default: op
+  interactivechatdiscordsrv.reloadtexture:
+    description: Allows you to reload textures
+    default: op
+  interactivechatdiscordsrv.status:
+    description: Allows you to view the Discord addon status
+    default: true
+  interactivechatdiscordsrv.update:
+    description: Get updater notifications
+    default: op
+  interactivechat.evenmore.admin:
+    description: Allows managing EvenMoreAddon modules, hot-loading, and reloads
+    default: op
+  interactivechat.module.vault:
+    description: Allows sharing virtual vaults in chat using [vault1], [vault2], etc.
+    default: true
+  interactivechat.module.crate:
+    description: Allows sharing crates and virtual keys in chat using [crate:id], [cratekey:id], [keys]
+    default: true

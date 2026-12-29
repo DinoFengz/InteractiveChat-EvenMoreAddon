@@ -1,0 +1,168 @@
+package dev.dinofeng.interactivechat.evenmore.core.vault;
+
+import dev.dinofeng.interactivechat.evenmore.api.vault.VaultProvider;
+import dev.dinofeng.interactivechat.evenmore.core.snapshot.ReadOnlySnapshotManager;
+import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.plugin.Plugin;
+
+import java.lang.reflect.Method;
+import java.util.UUID;
+
+/**
+ * Reflection bridge to PlayerVaultsX / PlayerVaults.
+ */
+public final class PlayerVaultXProvider implements VaultProvider {
+
+    private static final String[] MANAGER_CLASSES = new String[] {
+            "com.drtshock.playervaults.vaultmanagement.VaultManager",
+            "com.drtshock.playervaults.vaultmanagement.UUIDVaultManager"
+    };
+    private static final String VAULT_OPERATIONS_CLASS = "com.drtshock.playervaults.vaultmanagement.VaultOperations";
+
+    @Override
+    public String getId() {
+        return "playervaultx";
+    }
+
+    @Override
+    public boolean isAvailable() {
+        Plugin pv = Bukkit.getPluginManager().getPlugin("PlayerVaults");
+        if (pv == null || !pv.isEnabled()) {
+            pv = Bukkit.getPluginManager().getPlugin("PlayerVaultsX");
+        }
+        return pv != null && pv.isEnabled() && getManagerInstance() != null;
+    }
+
+    @Override
+    public boolean hasAccess(Player player, int vaultNumber) {
+        if (player == null || vaultNumber < 1) {
+            return false;
+        }
+        if (player.isOp() || player.hasPermission("playervaults.admin")) {
+            return true;
+        }
+        try {
+            Class<?> ops = Class.forName(VAULT_OPERATIONS_CLASS);
+            Method checkPerms = ops.getMethod("checkPerms", org.bukkit.command.CommandSender.class, int.class);
+            Object res = checkPerms.invoke(null, player, vaultNumber);
+            if (res instanceof Boolean) {
+                return (Boolean) res;
+            }
+        } catch (Throwable ignored) {
+        }
+        for (int i = vaultNumber; i <= Math.max(vaultNumber, 100); i++) {
+            if (player.hasPermission("playervaults.amount." + i)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public Inventory loadSnapshot(UUID ownerUuid, int vaultNumber, String title) {
+        if (ownerUuid == null || vaultNumber < 1) {
+            return null;
+        }
+        Object manager = getManagerInstance();
+        if (manager == null) {
+            return null;
+        }
+        OfflinePlayer offline = Bukkit.getOfflinePlayer(ownerUuid);
+        int size = resolveVaultSize(offline);
+        Inventory raw = invokeLoadVault(manager, ownerUuid, offline.getPlayer(), vaultNumber, size);
+        return raw == null ? null : ReadOnlySnapshotManager.createReadOnlyClone(raw, title, "pv:" + ownerUuid + ":" + vaultNumber);
+    }
+
+    private int resolveVaultSize(OfflinePlayer offlinePlayer) {
+        if (offlinePlayer != null) {
+            try {
+                Class<?> ops = Class.forName(VAULT_OPERATIONS_CLASS);
+                Method getMaxVaultSize = ops.getMethod("getMaxVaultSize", OfflinePlayer.class);
+                Object res = getMaxVaultSize.invoke(null, offlinePlayer);
+                if (res instanceof Integer) {
+                    int size = (Integer) res;
+                    if (size >= 9 && size <= 54 && size % 9 == 0) {
+                        return size;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            Player online = offlinePlayer.getPlayer();
+            if (online != null) {
+                for (int rows = 6; rows >= 1; rows--) {
+                    if (online.hasPermission("playervaults.size." + rows)) {
+                        return rows * 9;
+                    }
+                }
+            }
+        }
+        return 54;
+    }
+
+    private Object getManagerInstance() {
+        for (String className : MANAGER_CLASSES) {
+            try {
+                Class<?> clazz = Class.forName(className);
+                Method getInstance = clazz.getMethod("getInstance");
+                Object instance = getInstance.invoke(null);
+                if (instance != null) {
+                    return instance;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    private Inventory invokeLoadVault(Object manager, UUID uuid, Player onlinePlayer, int vaultNumber, int size) {
+        Class<?> clazz = manager.getClass();
+        String uuidStr = uuid.toString();
+        try {
+            Method m = clazz.getMethod("loadOtherVault", String.class, int.class, int.class);
+            Object res = m.invoke(manager, uuidStr, vaultNumber, size);
+            if (res instanceof Inventory) {
+                return (Inventory) res;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Method m = clazz.getMethod("loadOtherVault", String.class, int.class, int.class, boolean.class);
+            Object res = m.invoke(manager, uuidStr, vaultNumber, size, false);
+            if (res instanceof Inventory) {
+                return (Inventory) res;
+            }
+        } catch (Throwable ignored) {
+        }
+        if (onlinePlayer != null) {
+            try {
+                Method m = clazz.getMethod("loadOwnVault", Player.class, int.class, int.class);
+                Object res = m.invoke(manager, onlinePlayer, vaultNumber, size);
+                if (res instanceof Inventory) {
+                    return (Inventory) res;
+                }
+            } catch (Throwable ignored) {
+            }
+            try {
+                Method m = clazz.getMethod("getVault", Player.class, int.class);
+                Object res = m.invoke(manager, onlinePlayer, vaultNumber);
+                if (res instanceof Inventory) {
+                    return (Inventory) res;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        try {
+            Method m = clazz.getMethod("getVault", UUID.class, int.class);
+            Object res = m.invoke(manager, uuid, vaultNumber);
+            if (res instanceof Inventory) {
+                return (Inventory) res;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+}
