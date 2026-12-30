@@ -48,6 +48,12 @@ Instead of juggling separate addons, outdated patches, and manual resource pack 
 
 *(All regex patterns, colors, and permissions are customizable in `evenmore.yml`.)*
 
+- At most 5 different placeholders are resolved per message; repeated ones are loaded only once.
+- Permissions can only be checked on the server the sender is on. On other servers of a network, placeholders that need a permission stay plain text.
+- Disabling a module also stops it on Discord. To keep vaults in game but off Discord, set `Plus.PlayerVaultX.Enabled: false` in `config.yml`.
+- Placeholders work in normal chat out of the box. For commands such as `/msg`, or with `UsePaperModernChatEvent: true`, set `TagEveryIdentifiableMessage: true` in InteractiveChat's `config.yml`, so it knows who sent the message.
+- If a player opens the same crate several times within 5 seconds, Discord gets one message that lists the rewards with counts, without images. If a crate plugin gives no win chance, it is shown as `?`.
+
 ---
 
 ## Commands & Permissions
@@ -108,6 +114,8 @@ main: com.example.myaddon.MyModule
 ```
 
 Drop it into `plugins/InteractiveChatEvenMoreAddon/modules/` and run `/ema module scan` — no server restart required.
+
+Unloading a module JAR removes everything it registered in the API. Bukkit listeners and tasks must be removed by the module itself in `onDisable()`.
 
 ---
 

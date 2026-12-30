@@ -1,5 +1,7 @@
 package dev.dinofeng.interactivechat.evenmore.core.vault;
 
+import com.loohp.interactivechat.InteractiveChat;
+import com.loohp.interactivechat.libs.com.loohp.platformscheduler.Scheduler;
 import dev.dinofeng.interactivechat.evenmore.api.vault.VaultProvider;
 import dev.dinofeng.interactivechat.evenmore.core.snapshot.ReadOnlySnapshotManager;
 import org.bukkit.Bukkit;
@@ -10,6 +12,8 @@ import org.bukkit.plugin.Plugin;
 
 import java.lang.reflect.Method;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Reflection bridge to PlayerVaultsX / PlayerVaults.
@@ -63,17 +67,29 @@ public final class PlayerVaultXProvider implements VaultProvider {
 
     @Override
     public Inventory loadSnapshot(UUID ownerUuid, int vaultNumber, String title) {
-        if (ownerUuid == null || vaultNumber < 1) {
+        Player owner = ownerUuid == null ? null : Bukkit.getPlayer(ownerUuid);
+        if (owner == null || vaultNumber < 1) {
             return null;
         }
+        try {
+            // PlayerVaultsX is not thread-safe and chat is async: load and copy on the server thread.
+            // The wait is bounded, so a frozen server thread costs the preview, never a deadlock.
+            return CompletableFuture.supplyAsync(
+                    () -> copyVault(owner, vaultNumber, title),
+                    task -> Scheduler.executeOrScheduleSync(InteractiveChat.plugin, task, owner)
+            ).get(1, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private Inventory copyVault(Player owner, int vaultNumber, String title) {
         Object manager = getManagerInstance();
         if (manager == null) {
             return null;
         }
-        OfflinePlayer offline = Bukkit.getOfflinePlayer(ownerUuid);
-        int size = resolveVaultSize(offline);
-        Inventory raw = invokeLoadVault(manager, ownerUuid, offline.getPlayer(), vaultNumber, size);
-        return raw == null ? null : ReadOnlySnapshotManager.createReadOnlyClone(raw, title, "pv:" + ownerUuid + ":" + vaultNumber);
+        Inventory raw = invokeLoadVault(manager, owner, vaultNumber, resolveVaultSize(owner));
+        return raw == null ? null : ReadOnlySnapshotManager.createReadOnlyClone(raw, title, "pv:" + owner.getUniqueId() + ":" + vaultNumber);
     }
 
     private int resolveVaultSize(OfflinePlayer offlinePlayer) {
@@ -117,46 +133,28 @@ public final class PlayerVaultXProvider implements VaultProvider {
         return null;
     }
 
-    private Inventory invokeLoadVault(Object manager, UUID uuid, Player onlinePlayer, int vaultNumber, int size) {
+    /** Never use loadOtherVault here: it keeps the live vault in PlayerVaultsX's open list, which can dupe items. */
+    private Inventory invokeLoadVault(Object manager, Player owner, int vaultNumber, int size) {
         Class<?> clazz = manager.getClass();
-        String uuidStr = uuid.toString();
         try {
-            Method m = clazz.getMethod("loadOtherVault", String.class, int.class, int.class);
-            Object res = m.invoke(manager, uuidStr, vaultNumber, size);
+            Method m = clazz.getMethod("loadOwnVault", Player.class, int.class, int.class);
+            Object res = m.invoke(manager, owner, vaultNumber, size);
             if (res instanceof Inventory) {
                 return (Inventory) res;
             }
         } catch (Throwable ignored) {
         }
         try {
-            Method m = clazz.getMethod("loadOtherVault", String.class, int.class, int.class, boolean.class);
-            Object res = m.invoke(manager, uuidStr, vaultNumber, size, false);
+            Method m = clazz.getMethod("getVault", Player.class, int.class);
+            Object res = m.invoke(manager, owner, vaultNumber);
             if (res instanceof Inventory) {
                 return (Inventory) res;
             }
         } catch (Throwable ignored) {
-        }
-        if (onlinePlayer != null) {
-            try {
-                Method m = clazz.getMethod("loadOwnVault", Player.class, int.class, int.class);
-                Object res = m.invoke(manager, onlinePlayer, vaultNumber, size);
-                if (res instanceof Inventory) {
-                    return (Inventory) res;
-                }
-            } catch (Throwable ignored) {
-            }
-            try {
-                Method m = clazz.getMethod("getVault", Player.class, int.class);
-                Object res = m.invoke(manager, onlinePlayer, vaultNumber);
-                if (res instanceof Inventory) {
-                    return (Inventory) res;
-                }
-            } catch (Throwable ignored) {
-            }
         }
         try {
             Method m = clazz.getMethod("getVault", UUID.class, int.class);
-            Object res = m.invoke(manager, uuid, vaultNumber);
+            Object res = m.invoke(manager, owner.getUniqueId(), vaultNumber);
             if (res instanceof Inventory) {
                 return (Inventory) res;
             }

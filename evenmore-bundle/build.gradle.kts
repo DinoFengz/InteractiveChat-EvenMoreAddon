@@ -41,6 +41,7 @@ dependencies {
     }
     testImplementation("org.spigotmc:spigot-api:1.20.6-R0.1-SNAPSHOT")
     testImplementation("com.discordsrv:discordsrv:1.28.0-SNAPSHOT")
+    testImplementation("it.unimi.dsi:fastutil:8.5.12")
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }

@@ -35,7 +35,8 @@ Modules:
     CrateKeyReplaceText: '&f[&e{Player}: {Amount}x {Crate} Key&f]'
     AllKeysReplaceText: '&f[&e{Player}''s Keys: {Total}&f]'
     EmbedColor: '#FF69B4'
-    # Send a Discord embed notification whenever a player opens a crate and wins a reward
+    # Send a Discord embed notification whenever a player opens a crate and wins a reward.
+    # A player's openings of the same crate within 5 seconds are sent as one message (without images).
     DiscordNotify:
       Enabled: true
       # DiscordSRV channel name (e.g. global) OR a Discord channel ID (numeric)

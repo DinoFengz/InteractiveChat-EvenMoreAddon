@@ -29,19 +29,48 @@ public final class DiscordTextSanitizer {
     public static final int DISCORD_FOOTER_MAX_LENGTH = 2048;
     public static final int DISCORD_DESCRIPTION_MAX_LENGTH = 4096;
 
-    // Matches common unparsed MiniMessage tags such as <obfuscated>, </white>, <bold>, <c:#FA8D13>, <color:...>, <gradient:...>, <rainbow>, <reset>, etc.
+    // Matches MiniMessage tags including negated forms like <!italic>, </!obfuscated>, <c:#FA8D13>, <#FA8D13>, <gradient:...>, etc.
     private static final Pattern MINIMESSAGE_TAG_PATTERN = Pattern.compile(
-            "</?(?:[a-zA-Z_][a-zA-Z0-9_-]*(?::[^<>]*)?|#[0-9a-fA-F]{6})>"
+            "</?!?(?:[a-zA-Z_][a-zA-Z0-9_-]*(?::[^<>]*)?|#[0-9a-fA-F]{6})>"
+    );
+
+    // Matches Spigot/Bungee hex sequences like §x§0§0§F§4§F§B or &x&0&0&F&4&F&B
+    private static final Pattern SECTION_HEX_PATTERN = Pattern.compile(
+            "(?i)[§&]x(?:[§&][0-9a-f]){6}"
+    );
+
+    // Matches &#RRGGBB / §#RRGGBB
+    private static final Pattern PREFIXED_HEX_PATTERN = Pattern.compile(
+            "(?i)[§&]#[0-9a-f]{6}"
+    );
+
+    // Matches bare #RRGGBB color prefixes attached to text (e.g. #00F4FBv#17F0F6o#2EEBF1t#44E7ECe)
+    private static final Pattern BARE_HEX_PREFIX_PATTERN = Pattern.compile(
+            "#[0-9a-fA-F]{6}(?=\\S)"
+    );
+
+    // Matches legacy formatting codes like §a, &l, &k, §r, etc.
+    private static final Pattern LEGACY_CODE_PATTERN = Pattern.compile(
+            "(?i)[§&][0-9a-fk-or]"
     );
 
     private DiscordTextSanitizer() {
     }
 
+    /**
+     * Auto-detects and strips unparsed MiniMessage tags (including <!italic>, </!obfuscated>,
+     * <c:#RRGGBB>, <gradient:...>), Spigot hex (§x§R...), &#RRGGBB, bare #RRGGBB prefixes,
+     * and legacy &/§ color codes.
+     */
     public static String stripUnparsedMiniMessageTags(String input) {
         if (input == null || input.isEmpty()) {
             return input;
         }
         String result = MINIMESSAGE_TAG_PATTERN.matcher(input).replaceAll("");
+        result = SECTION_HEX_PATTERN.matcher(result).replaceAll("");
+        result = PREFIXED_HEX_PATTERN.matcher(result).replaceAll("");
+        result = BARE_HEX_PREFIX_PATTERN.matcher(result).replaceAll("");
+        result = LEGACY_CODE_PATTERN.matcher(result).replaceAll("");
         return result.trim().isEmpty() ? input : result;
     }
 
@@ -85,7 +114,6 @@ public final class DiscordTextSanitizer {
             return text.substring(0, Math.max(0, maxLength));
         }
         int cutIndex = maxLength - 3;
-        // Avoid splitting a UTF-16 surrogate pair
         if (cutIndex > 0 && Character.isHighSurrogate(text.charAt(cutIndex - 1))) {
             cutIndex--;
         }

@@ -120,7 +120,7 @@ public final class VaultModule implements AddonModule, ChatPlaceholderProvider {
             return Optional.empty();
         }
         VaultProvider provider = optProvider.get();
-        if (checkVaultPermission && context.getOnlineSender() != null && !provider.hasAccess(context.getOnlineSender(), vaultNum)) {
+        if (checkVaultPermission && (context.getOnlineSender() == null || !provider.hasAccess(context.getOnlineSender(), vaultNum))) {
             return Optional.empty();
         }
         String formattedTitle = color(format(invTitle, context.getSenderName(), vaultNum));

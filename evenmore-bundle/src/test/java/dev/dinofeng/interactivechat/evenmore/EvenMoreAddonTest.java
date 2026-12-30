@@ -52,6 +52,19 @@ public class EvenMoreAddonTest {
         String sanitized = DiscordTextSanitizer.sanitizeEmbedTitle(raw, true);
         assertEquals("♦♦ ᴘʀɪᴍᴏʀᴅɪᴀʟ ᴘɪᴄᴋᴀxᴇ ♦♦", sanitized);
         assertTrue(sanitized.length() <= 256);
+
+        // Screenshot 1: bare hex gradient codes (#RRGGBB)
+        String hexCrate = "#00F4FBv#17F0F6o#2EEBF1ᴛ#44E7ECᴇ #72DEE1ᴄ#89DADCʀ#9FD6D7ᴀ#B6D1D2ᴛ#CDCDCDᴇ";
+        assertEquals("voᴛᴇ ᴄʀᴀᴛᴇ", DiscordTextSanitizer.stripUnparsedMiniMessageTags(hexCrate));
+
+        // Screenshot 2: negated MiniMessage tags (<!italic>, </!obfuscated>, etc.)
+        String negated = "<!italic><!underlined><!strikethrough><!obfuscated>ᴛ</!obfuscated></!strikethrough></!underlined></!italic>"
+                + "<!italic><!obfuscated>ᴋ</!obfuscated></!italic>";
+        assertEquals("ᴛᴋ", DiscordTextSanitizer.stripUnparsedMiniMessageTags(negated));
+
+        // Same stripping inside CrateOpenEventBridge
+        assertEquals("voᴛᴇ ᴄʀᴀᴛᴇ", dev.dinofeng.interactivechat.evenmore.core.crate.CrateOpenEventBridge.stripAllFormatting(hexCrate));
+        assertEquals("ᴛᴋ", dev.dinofeng.interactivechat.evenmore.core.crate.CrateOpenEventBridge.stripAllFormatting(negated));
     }
 
     @Test
@@ -71,7 +84,7 @@ public class EvenMoreAddonTest {
     }
 
     @Test
-    public void testEncodeAnimatedGif() {
+    public void testEncodeAnimatedGif() throws Exception {
         BufferedImage f1 = new BufferedImage(32, 16, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g1 = f1.createGraphics();
         g1.setColor(Color.ORANGE);
@@ -87,6 +100,22 @@ public class EvenMoreAddonTest {
         byte[] gif = AnimatedTooltipGifRenderer.encodeGif(Arrays.asList(f1, f2), 80);
         assertNotNull(gif);
         assertEquals("GIF89a", new String(gif, 0, 6, StandardCharsets.US_ASCII));
+
+        // Decode frames and verify static background/pixel color stays IDENTICAL across frames (no flickering)
+        javax.imageio.ImageReader reader = javax.imageio.ImageIO.getImageReadersByFormatName("gif").next();
+        try (javax.imageio.stream.ImageInputStream iis = javax.imageio.ImageIO.createImageInputStream(new java.io.ByteArrayInputStream(gif))) {
+            reader.setInput(iis);
+            assertEquals(2, reader.getNumImages(true));
+            BufferedImage dec0 = reader.read(0);
+            BufferedImage dec1 = reader.read(1);
+            // Corner pixel (0,0) is transparent in both frames; orange/cyan remain stable
+            assertEquals(0, (dec0.getRGB(0, 0) >>> 24) & 0xFF);
+            assertEquals(0, (dec1.getRGB(0, 0) >>> 24) & 0xFF);
+            assertEquals(Color.ORANGE.getRGB(), dec0.getRGB(4, 4));
+            assertEquals(Color.CYAN.getRGB(), dec1.getRGB(18, 4));
+        } finally {
+            reader.dispose();
+        }
     }
 
     @Test

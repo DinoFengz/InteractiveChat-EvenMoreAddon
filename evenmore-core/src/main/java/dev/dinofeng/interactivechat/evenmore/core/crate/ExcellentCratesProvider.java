@@ -85,8 +85,7 @@ public final class ExcellentCratesProvider implements CrateProvider {
                 }
                 Object rIdObj = invokeNoArg(reward, "getId");
                 Object rNameObj = invokeNoArg(reward, "getName", "getId");
-                Object weightObj = invokeNoArg(reward, "getWeight", "getChance");
-                double chance = weightObj instanceof Number ? ((Number) weightObj).doubleValue() : 0.0;
+                double chance = CrateChance.percent(crate, reward);
                 ItemStack preview = extractItemStack(invokeNoArg(reward, "getPreviewItem", "getPreview", "getItem"), Material.PAPER);
                 rewards.add(new CrateRewardInfo(
                         rIdObj instanceof String ? (String) rIdObj : "reward",

@@ -399,12 +399,7 @@ Plus:
     # Maximum GIF file size in bytes (falls back to static PNG if exceeded)
     MaxFileSizeBytes: 8388608
   PlayerVaultX:
-    # Enable rendering [vault1], [vault2], [pv1], etc. in Discord embeds
+    # Set to false to keep vaults off Discord while still sharing them in game.
+    # Everything else (on/off switch, pattern, permissions, texts) comes from Modules.PlayerVaultX in evenmore.yml
     Enabled: true
     EmbedColor: '#FFD700'
-    # Regex matching vault placeholders (capturing group 1 must be the vault number)
-    KeywordRegex: '(?i)\[(?:vault|pv)(\d+)\]'
-    MaxVaultNumber: 100
-    ReplaceText: '[{Player}''s Vault #{Vault}]'
-    EmbedTitle: '{Player}''s Vault #{Vault}'
-    CheckPlayerVaultsPermission: true

@@ -24,6 +24,7 @@ import com.google.common.util.concurrent.ThreadFactoryBuilder;
 import com.loohp.interactivechat.InteractiveChat;
 import com.loohp.interactivechat.api.events.InteractiveChatConfigReloadEvent;
 import com.loohp.interactivechat.config.Config;
+import com.loohp.interactivechat.libs.com.loohp.platformscheduler.ScheduledTask;
 import com.loohp.interactivechat.libs.com.loohp.platformscheduler.Scheduler;
 import com.loohp.interactivechat.libs.net.kyori.adventure.text.Component;
 import com.loohp.interactivechat.libs.org.json.simple.JSONObject;
@@ -268,6 +269,7 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
     private EvenMoreAddonBootstrap evenMoreBootstrap;
     private DiscordSrvModule discordSrvModule;
     private boolean discordRuntimeInitialized = false;
+    private ScheduledTask skinCacheTask;
 
     public static boolean isDiscordSrvPresent() {
         try {
@@ -302,11 +304,6 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
     public int animatedGifMaxFileSizeBytes = 8388608;
     public boolean playerVaultXEnabled = true;
     public Color playerVaultXEmbedColor = new Color(255, 215, 0);
-    public java.util.regex.Pattern playerVaultXKeywordPattern = java.util.regex.Pattern.compile("(?i)\\[(?:vault|pv)(\\d+)\\]");
-    public int playerVaultXMaxVaultNumber = 100;
-    public String playerVaultXReplaceText = "[{Player}'s Vault #{Vault}]";
-    public String playerVaultXEmbedTitle = "{Player}'s Vault #{Vault}";
-    public boolean playerVaultXCheckPerm = true;
 
     private ResourceManager resourceManager;
     public ModelRenderer modelRenderer;
@@ -383,8 +380,10 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
         }
         reloadConfig();
 
-        metrics = new Metrics(this, BSTATS_PLUGIN_ID);
-        Charts.setup(metrics);
+        if (metrics == null) {
+            metrics = new Metrics(this, BSTATS_PLUGIN_ID);
+            Charts.setup(metrics);
+        }
 
         getServer().getPluginManager().registerEvents(new ICPlayerEvents(), this);
         getServer().getPluginManager().registerEvents(new Debug(), this);
@@ -451,7 +450,7 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
         discordRuntimeInitialized = true;
     }
 
-    public void startDiscordServices(Object readyEvents) {
+    public void startDiscordServices() {
         reloadTextures(false, false);
         if (modelRenderer == null) {
             modelRenderer = new ModelRenderer(str -> new ThreadFactoryBuilder().setNameFormat(str).build(), () -> InteractiveChatDiscordSrvAddon.plugin.cacheTimeout, () -> {
@@ -466,7 +465,7 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
             mediaReadingService = Executors.newFixedThreadPool(4, factory);
         }
 
-        Scheduler.runTaskTimerAsynchronously(this, () -> {
+        skinCacheTask = Scheduler.runTaskTimerAsynchronously(this, () -> {
             if (!discordRuntimeInitialized || resourceManager == null) {
                 return;
             }
@@ -477,22 +476,13 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
         }, 600, 6000);
 
         Scheduler.runTask(this, () -> placeholderCooldownManager = new PlaceholderCooldownManager());
-
-        // Support hot-loading via PlugMan / PlugManX after DiscordSRV is already ready
-        if (DiscordSrvModule.isDiscordSrvReady()) {
-            Scheduler.runTaskLaterAsynchronously(this, () -> {
-                if (isEnabled() && discordRuntimeInitialized) {
-                    try {
-                        DiscordSrvModule.triggerReady(readyEvents);
-                    } catch (Throwable t) {
-                        t.printStackTrace();
-                    }
-                }
-            }, 20L);
-        }
     }
 
     public void shutdownDiscordServices() {
+        if (skinCacheTask != null) {
+            skinCacheTask.cancel();
+            skinCacheTask = null;
+        }
         if (modelRenderer != null) {
             try {
                 modelRenderer.close();
@@ -529,7 +519,12 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
 
     @EventHandler
     public void onInteractiveChatReload(InteractiveChatConfigReloadEvent event) {
-        Scheduler.runTaskLater(this, () -> placeholderCooldownManager.reloadPlaceholders(), 5);
+        Scheduler.runTaskLater(this, () -> {
+            // Null while the DiscordSRV module has never been enabled
+            if (placeholderCooldownManager != null) {
+                placeholderCooldownManager.reloadPlaceholders();
+            }
+        }, 5);
     }
 
     private void cachePlayerSkin(ICPlayer player) {
@@ -565,7 +560,10 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
             }
             evenMoreBootstrap = null;
         }
-        discordSrvModule = null;
+        if (discordSrvModule != null) {
+            discordSrvModule.unsubscribeAll();
+            discordSrvModule = null;
+        }
 
         // 2. Cleanly shut down any remaining Discord services if still initialized
         shutdownDiscordServices();
@@ -812,17 +810,6 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
         String pvColorHex = config.getConfiguration().contains("Plus.PlayerVaultX.EmbedColor")
                 ? config.getConfiguration().getString("Plus.PlayerVaultX.EmbedColor") : "#FFD700";
         playerVaultXEmbedColor = ColorUtils.hex2Rgb(pvColorHex != null ? pvColorHex : "#FFD700");
-        String pvRegex = config.getConfiguration().contains("Plus.PlayerVaultX.KeywordRegex")
-                ? config.getConfiguration().getString("Plus.PlayerVaultX.KeywordRegex") : "(?i)\\[(?:vault|pv)(\\d+)\\]";
-        playerVaultXKeywordPattern = java.util.regex.Pattern.compile(pvRegex != null ? pvRegex : "(?i)\\[(?:vault|pv)(\\d+)\\]");
-        playerVaultXMaxVaultNumber = config.getConfiguration().contains("Plus.PlayerVaultX.MaxVaultNumber")
-                ? config.getConfiguration().getInt("Plus.PlayerVaultX.MaxVaultNumber") : 100;
-        playerVaultXReplaceText = config.getConfiguration().contains("Plus.PlayerVaultX.ReplaceText")
-                ? config.getConfiguration().getString("Plus.PlayerVaultX.ReplaceText") : "[{Player}'s Vault #{Vault}]";
-        playerVaultXEmbedTitle = config.getConfiguration().contains("Plus.PlayerVaultX.EmbedTitle")
-                ? config.getConfiguration().getString("Plus.PlayerVaultX.EmbedTitle") : "{Player}'s Vault #{Vault}";
-        playerVaultXCheckPerm = config.getConfiguration().contains("Plus.PlayerVaultX.CheckPlayerVaultsPermission")
-                ? config.getConfiguration().getBoolean("Plus.PlayerVaultX.CheckPlayerVaultsPermission") : true;
 
         language = config.getConfiguration().getString("Resources.Language");
         LanguageUtils.loadTranslations(language);

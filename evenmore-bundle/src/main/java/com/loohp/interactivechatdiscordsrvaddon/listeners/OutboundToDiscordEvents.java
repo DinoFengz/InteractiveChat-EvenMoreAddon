@@ -57,11 +57,10 @@ import com.loohp.interactivechatdiscordsrvaddon.api.events.GameMessageProcessInv
 import com.loohp.interactivechatdiscordsrvaddon.api.events.GameMessageProcessItemEvent;
 import com.loohp.interactivechatdiscordsrvaddon.api.events.GameMessageProcessPlayerInventoryEvent;
 import com.loohp.interactivechatdiscordsrvaddon.debug.Debug;
-import com.loohp.interactivechatdiscordsrvaddon.hooks.PlayerVaultXHook;
 import dev.dinofeng.interactivechat.evenmore.api.EvenMoreAddonAPI;
-import dev.dinofeng.interactivechat.evenmore.api.placeholder.ChatPlaceholderContext;
 import dev.dinofeng.interactivechat.evenmore.api.placeholder.ChatPlaceholderProvider;
 import dev.dinofeng.interactivechat.evenmore.api.placeholder.PlaceholderResult;
+import dev.dinofeng.interactivechat.evenmore.core.bridge.EvenMoreChatBridge;
 import com.loohp.interactivechatdiscordsrvaddon.graphics.ImageGeneration;
 import com.loohp.interactivechatdiscordsrvaddon.graphics.ImageUtils;
 import com.loohp.interactivechatdiscordsrvaddon.nms.NMSAddon;
@@ -79,6 +78,7 @@ import com.loohp.interactivechatdiscordsrvaddon.registry.DiscordDataRegistry;
 import com.loohp.interactivechatdiscordsrvaddon.resources.languages.SpecificTranslateFunction;
 import com.loohp.interactivechatdiscordsrvaddon.utils.AnimatedTooltipGifRenderer;
 import com.loohp.interactivechatdiscordsrvaddon.utils.ComponentStringUtils;
+import com.loohp.interactivechatdiscordsrvaddon.utils.DiscordTextSanitizer;
 import com.loohp.interactivechatdiscordsrvaddon.utils.DiscordContentUtils;
 import com.loohp.interactivechatdiscordsrvaddon.utils.DiscordItemStackUtils;
 import com.loohp.interactivechatdiscordsrvaddon.utils.DiscordItemStackUtils.DiscordToolTip;
@@ -437,6 +437,9 @@ public class OutboundToDiscordEvents implements Listener {
                     }
                     String itemStr = PlainTextComponentSerializer.plainText().serialize(ComponentStringUtils.resolve(ComponentModernizing.modernize(ItemStackUtils.getDisplayName(item)), InteractiveChatDiscordSrvAddon.plugin.getResourceManager().getLanguageManager().getTranslateFunction().ofLanguage(InteractiveChatDiscordSrvAddon.plugin.language)));
                     itemStr = ComponentStringUtils.stripColorAndConvertMagic(itemStr);
+                    if (InteractiveChatDiscordSrvAddon.plugin.stripUnparsedMiniMessageTags) {
+                        itemStr = DiscordTextSanitizer.stripUnparsedMiniMessageTags(itemStr);
+                    }
 
                     int amount = item.getAmount();
                     if (isAir) {
@@ -459,6 +462,9 @@ public class OutboundToDiscordEvents implements Listener {
                         int position = matcher.start();
 
                         String title = ComponentStringUtils.stripColorAndConvertMagic(PlaceholderParser.parse(icSender, InteractiveChat.itemTitle));
+                        if (InteractiveChatDiscordSrvAddon.plugin.stripUnparsedMiniMessageTags) {
+                            title = DiscordTextSanitizer.stripUnparsedMiniMessageTags(title);
+                        }
 
                         Inventory inv = DiscordContentUtils.getBlockInventory(item);
 
@@ -575,110 +581,13 @@ public class OutboundToDiscordEvents implements Listener {
             }
         }
 
-        if (InteractiveChatDiscordSrvAddon.plugin.playerVaultXEnabled
-                && PlayerVaultXHook.isAvailable()
-                && PlayerUtils.hasPermission(icSender.getUniqueId(), "interactivechat.module.vault", true, 200)) {
-            Debug.debug("onGameToDiscord processing PlayerVaultX display");
-            Matcher pvMatcher = InteractiveChatDiscordSrvAddon.plugin.playerVaultXKeywordPattern.matcher(plain);
-            List<Integer> matchedVaultIds = new ArrayList<>();
-            Player bukkitSender = Bukkit.getPlayer(icSender.getUniqueId());
-            while (pvMatcher.find()) {
-                int vaultNum;
-                try {
-                    vaultNum = Integer.parseInt(pvMatcher.group(1));
-                } catch (Exception ignored) {
-                    continue;
-                }
-                if (vaultNum < 1 || vaultNum > InteractiveChatDiscordSrvAddon.plugin.playerVaultXMaxVaultNumber) {
-                    continue;
-                }
-                if (InteractiveChatDiscordSrvAddon.plugin.playerVaultXCheckPerm
-                        && bukkitSender != null
-                        && !PlayerVaultXHook.hasVaultPermission(bukkitSender, vaultNum)) {
-                    continue;
-                }
-                Inventory vaultInv = PlayerVaultXHook.loadVaultSnapshot(icSender.getUniqueId(), vaultNum);
-                if (vaultInv == null) {
-                    continue;
-                }
-                int inventoryId = DATA_ID_PROVIDER.getNext();
-                int position = pvMatcher.start();
-                String senderName = ChatColorUtils.stripColor(icSender.getName());
-                String title = InteractiveChatDiscordSrvAddon.plugin.playerVaultXEmbedTitle
-                        .replace("{Player}", senderName)
-                        .replace("{Vault}", String.valueOf(vaultNum));
-                String replaceText = InteractiveChatDiscordSrvAddon.plugin.playerVaultXReplaceText
-                        .replace("{Player}", senderName)
-                        .replace("{Vault}", String.valueOf(vaultNum));
-                if (reserializer) {
-                    replaceText = MessageUtil.reserializeToDiscord(github.scarsz.discordsrv.dependencies.kyori.adventure.text.Component.text(replaceText));
-                }
-                String exactMatch = Pattern.quote(pvMatcher.group(0));
-                Component replaceComponent = LegacyComponentSerializer.legacySection().deserialize(replaceText);
-                component = ComponentReplacing.replace(component, exactMatch, true, (groups) -> replaceComponent);
-                DATA.put(inventoryId, new ImageDisplayData(
-                        icSender,
-                        position,
-                        title,
-                        ImageDisplayType.PLAYERVAULT,
-                        new TitledInventoryWrapper(Component.text(title), vaultInv)
-                ));
-                matchedVaultIds.add(inventoryId);
-            }
-            for (int invId : matchedVaultIds) {
-                component = component.append(Component.text("<ICD=" + invId + ">"));
-            }
-        }
-
-        // Route open-API ChatPlaceholderProviders (Crates & third-party modules) to Discord embeds
+        // Route open-API ChatPlaceholderProviders (vaults, crates & third-party modules) to Discord embeds
         try {
-            Player apiSender = Bukkit.getPlayer(icSender.getUniqueId());
-            String apiSenderName = ChatColorUtils.stripColor(icSender.getName());
-            for (ChatPlaceholderProvider provider : EvenMoreAddonAPI.get().getPlaceholderProviders()) {
-                if ("playervaultx".equalsIgnoreCase(provider.getId())) {
-                    continue; // Already handled above for Discord
-                }
-                Pattern p = provider.getPattern();
-                if (p == null) {
-                    continue;
-                }
-                String perm = provider.getPermission();
-                if (perm != null && !perm.isEmpty() && !PlayerUtils.hasPermission(icSender.getUniqueId(), perm, true, 200)) {
-                    continue;
-                }
-                Matcher m = p.matcher(plain);
-                List<Integer> matchedIds = new ArrayList<>();
-                while (m.find()) {
-                    ChatPlaceholderContext ctx = new ChatPlaceholderContext(icSender.getUniqueId(), apiSenderName, apiSender, m, true);
-                    java.util.Optional<PlaceholderResult> resOpt = provider.resolve(ctx);
-                    if (!resOpt.isPresent()) {
-                        continue;
-                    }
-                    PlaceholderResult res = resOpt.get();
-                    String replaceText = ChatColorUtils.stripColor(res.getDisplayText());
-                    if (reserializer) {
-                        replaceText = MessageUtil.reserializeToDiscord(github.scarsz.discordsrv.dependencies.kyori.adventure.text.Component.text(replaceText));
-                    }
-                    String exactMatch = Pattern.quote(m.group(0));
-                    Component replaceComponent = LegacyComponentSerializer.legacySection().deserialize(replaceText);
-                    component = ComponentReplacing.replace(component, exactMatch, true, (groups) -> replaceComponent);
-                    if (res.getPreviewInventory() != null) {
-                        int inventoryId = DATA_ID_PROVIDER.getNext();
-                        String title = res.getPreviewTitle() != null ? ChatColorUtils.stripColor(res.getPreviewTitle()) : replaceText;
-                        DATA.put(inventoryId, new ImageDisplayData(
-                                icSender,
-                                m.start(),
-                                title,
-                                ImageDisplayType.PLAYERVAULT,
-                                new TitledInventoryWrapper(Component.text(title), res.getPreviewInventory())
-                        ));
-                        matchedIds.add(inventoryId);
-                    }
-                }
-                for (int invId : matchedIds) {
-                    component = component.append(Component.text("<ICD=" + invId + ">"));
-                }
+            List<ChatPlaceholderProvider> providers = new ArrayList<>(EvenMoreAddonAPI.get().getPlaceholderProviders());
+            if (!InteractiveChatDiscordSrvAddon.plugin.playerVaultXEnabled) {
+                providers.removeIf(provider -> "playervaultx".equalsIgnoreCase(provider.getId()));
             }
+            component = applyApiPlaceholders(InteractiveChatDiscordSrvAddon.plugin.getEvenMoreBootstrap().getChatBridge(), providers, icSender, component, plain, reserializer);
         } catch (Throwable ignored) {
         }
 
@@ -724,6 +633,49 @@ public class OutboundToDiscordEvents implements Listener {
             return null;
         }
         component = gameMessagePostProcessEvent.getComponent();
+        return component;
+    }
+
+    static Component applyApiPlaceholders(EvenMoreChatBridge bridge, List<ChatPlaceholderProvider> providers, ICPlayer icSender, Component component, String plain, boolean reserializer) {
+        Player apiSender = Bukkit.getPlayer(icSender.getUniqueId());
+        String apiSenderName = ChatColorUtils.stripColor(icSender.getName());
+        int remaining = EvenMoreChatBridge.MAX_PLACEHOLDERS_PER_MESSAGE;
+        for (ChatPlaceholderProvider provider : providers) {
+            try {
+                Map<String, EvenMoreChatBridge.ResolvedPlaceholder> resolved = bridge.resolve(provider, plain, icSender.getUniqueId(), apiSenderName, apiSender, true, remaining);
+                remaining -= resolved.size();
+                List<Integer> matchedIds = new ArrayList<>();
+                for (Entry<String, EvenMoreChatBridge.ResolvedPlaceholder> entry : resolved.entrySet()) {
+                    PlaceholderResult res = entry.getValue().getResult();
+                    if (res == null) {
+                        continue;
+                    }
+                    String replaceText = ChatColorUtils.stripColor(res.getDisplayText());
+                    if (reserializer) {
+                        replaceText = MessageUtil.reserializeToDiscord(github.scarsz.discordsrv.dependencies.kyori.adventure.text.Component.text(replaceText));
+                    }
+                    String exactMatch = Pattern.quote(entry.getKey());
+                    Component replaceComponent = LegacyComponentSerializer.legacySection().deserialize(replaceText);
+                    component = ComponentReplacing.replace(component, exactMatch, true, (groups) -> replaceComponent);
+                    if (res.getPreviewInventory() != null) {
+                        int inventoryId = DATA_ID_PROVIDER.getNext();
+                        String title = res.getPreviewTitle() != null ? ChatColorUtils.stripColor(res.getPreviewTitle()) : replaceText;
+                        DATA.put(inventoryId, new ImageDisplayData(
+                                icSender,
+                                plain.indexOf(entry.getKey()),
+                                title,
+                                ImageDisplayType.PLAYERVAULT,
+                                new TitledInventoryWrapper(Component.text(title), res.getPreviewInventory())
+                        ));
+                        matchedIds.add(inventoryId);
+                    }
+                }
+                for (int invId : matchedIds) {
+                    component = component.append(Component.text("<ICD=" + invId + ">"));
+                }
+            } catch (Throwable ignored) { // one broken module must not hide the others
+            }
+        }
         return component;
     }
 

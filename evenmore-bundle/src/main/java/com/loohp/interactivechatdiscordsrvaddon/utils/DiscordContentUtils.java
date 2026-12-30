@@ -367,6 +367,8 @@ public class DiscordContentUtils {
                 }
             }
         }
+        // Discord rejects the whole message above 5 rows: drop the extra slot menus, keep all images
+        interactionsToRegister = interactionsToRegister.subList(0, Math.min(5, interactionsToRegister.size()));
         return new ValuePairs<>(contents, new InteractionHandler(interactionsToRegister, interactions, InteractiveChat.itemDisplayTimeout, interactionConsumer));
     }
 

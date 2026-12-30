@@ -1,5 +1,6 @@
 package dev.dinofeng.interactivechat.evenmore.core;
 
+import com.loohp.interactivechat.InteractiveChat;
 import dev.dinofeng.interactivechat.evenmore.api.EvenMoreAddonAPI;
 import dev.dinofeng.interactivechat.evenmore.core.bridge.EvenMoreChatBridge;
 import dev.dinofeng.interactivechat.evenmore.core.command.EvenMoreCommand;
@@ -10,6 +11,7 @@ import dev.dinofeng.interactivechat.evenmore.core.vault.VaultModule;
 import org.bukkit.Bukkit;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -48,6 +50,8 @@ public final class EvenMoreAddonBootstrap {
 
         Bukkit.getPluginManager().registerEvents(snapshotManager, plugin);
         Bukkit.getPluginManager().registerEvents(chatBridge, plugin);
+        // Same priority as InteractiveChat, which registered first because this plugin depends on it
+        Bukkit.getPluginManager().registerEvent(AsyncPlayerChatEvent.class, chatBridge, InteractiveChat.chatEventPriority, (listener, event) -> chatBridge.onChat((AsyncPlayerChatEvent) event), plugin, true);
 
         // Register built-in hot-pluggable modules
         moduleManager.registerBuiltin(new VaultModule(api, () -> config));
@@ -144,6 +148,10 @@ public final class EvenMoreAddonBootstrap {
 
     public ReadOnlySnapshotManager getSnapshotManager() {
         return snapshotManager;
+    }
+
+    public EvenMoreChatBridge getChatBridge() {
+        return chatBridge;
     }
 
     public YamlConfiguration getConfig() {

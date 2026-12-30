@@ -16,18 +16,22 @@ import com.loohp.interactivechatdiscordsrvaddon.utils.AnimatedTooltipGifRenderer
 import com.loohp.interactivechatdiscordsrvaddon.utils.DiscordItemStackUtils;
 import com.loohp.interactivechatdiscordsrvaddon.utils.DiscordTextSanitizer;
 import dev.dinofeng.interactivechat.evenmore.api.EvenMoreAddonAPI;
-import dev.dinofeng.interactivechat.evenmore.api.crate.CrateOpenListener;
 import dev.dinofeng.interactivechat.evenmore.api.crate.CrateOpenRecord;
 import dev.dinofeng.interactivechat.evenmore.api.module.AddonModule;
+import dev.dinofeng.interactivechat.evenmore.core.crate.CrateOpenBatcher;
 import github.scarsz.discordsrv.DiscordSRV;
 import github.scarsz.discordsrv.api.ListenerPriority;
+import github.scarsz.discordsrv.api.commands.SlashCommandProvider;
 import github.scarsz.discordsrv.dependencies.jda.api.Permission;
 import github.scarsz.discordsrv.dependencies.jda.api.entities.TextChannel;
 import github.scarsz.discordsrv.dependencies.jda.api.requests.GatewayIntent;
 import github.scarsz.discordsrv.util.DiscordUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.RegisteredListener;
 
 import java.awt.Color;
 import java.awt.image.BufferedImage;
@@ -47,12 +51,13 @@ public final class DiscordSrvModule implements AddonModule {
 
     private final InteractiveChatDiscordSrvAddon host;
     private final List<Object> discordSrvSubscriptions = new ArrayList<>();
-    private final CrateOpenListener crateOpenListener = this::sendCrateOpenNotification;
+    private final CrateOpenBatcher crateOpenBatcher;
     private Object commandEvents;
     private boolean intentRequested = false;
 
     public DiscordSrvModule(InteractiveChatDiscordSrvAddon host) {
         this.host = host;
+        this.crateOpenBatcher = new CrateOpenBatcher(flush -> Scheduler.runTaskLaterAsynchronously(host, flush, 100L), this::sendCrateOpenNotification);
     }
 
     @Override
@@ -75,8 +80,41 @@ public final class DiscordSrvModule implements AddonModule {
         if (!intentRequested) {
             DiscordSRV.api.requireIntent(GatewayIntent.GUILD_MESSAGE_REACTIONS);
             commandEvents = new DiscordCommandEvents();
-            DiscordSRV.api.subscribe(commandEvents);
+            subscribe(commandEvents);
             intentRequested = true;
+        }
+    }
+
+    private void subscribe(Object listener) {
+        // DiscordSRV does not check for duplicates: a listener added again gets every event twice
+        if (!discordSrvSubscriptions.contains(listener)) {
+            DiscordSRV.api.subscribe(listener);
+            discordSrvSubscriptions.add(listener);
+        }
+    }
+
+    /** Also needed if the module was never enabled, because {@link #onLoadPhase()} already subscribes. */
+    public void unsubscribeAll() {
+        for (Object listener : discordSrvSubscriptions) {
+            try {
+                DiscordSRV.api.unsubscribe(listener);
+            } catch (Throwable ignored) {
+            }
+        }
+        discordSrvSubscriptions.clear();
+    }
+
+    /** Removes the Bukkit listeners of the DiscordSRV part; the host itself and the other modules keep theirs. */
+    static void unregisterDiscordListeners(Plugin host) {
+        for (RegisteredListener registered : HandlerList.getRegisteredListeners(host)) {
+            Listener listener = registered.getListener();
+            if (listener == host || !listener.getClass().getName().startsWith("com.loohp.interactivechatdiscordsrvaddon.")) {
+                continue;
+            }
+            HandlerList.unregisterAll(listener);
+            if (listener instanceof SlashCommandProvider) {
+                DiscordSRV.api.removeSlashCommandProvider((SlashCommandProvider) listener);
+            }
         }
     }
 
@@ -106,34 +144,27 @@ public final class DiscordSrvModule implements AddonModule {
         InteractiveChatDiscordSrvAddon.discordsrv = DiscordSRV.getPlugin();
         host.initializeDiscordRuntime();
 
-        DiscordReadyEvents readyEvents = new DiscordReadyEvents();
-        LegacyDiscordCommandEvents legacyEvents = new LegacyDiscordCommandEvents();
-        OutboundToDiscordEvents outboundEvents = new OutboundToDiscordEvents();
-        InboundToGameEvents inboundEvents = new InboundToGameEvents();
-
-        discordSrvSubscriptions.clear();
         if (commandEvents == null) {
             commandEvents = new DiscordCommandEvents();
         }
-        discordSrvSubscriptions.add(commandEvents);
-        discordSrvSubscriptions.add(readyEvents);
-        discordSrvSubscriptions.add(legacyEvents);
-        discordSrvSubscriptions.add(outboundEvents);
-        discordSrvSubscriptions.add(inboundEvents);
-        for (Object listener : discordSrvSubscriptions) {
-            DiscordSRV.api.subscribe(listener);
-        }
+        subscribe(commandEvents);
+        // Its constructor already does the ready work if DiscordSRV is ready (hot-loading)
+        subscribe(new DiscordReadyEvents());
+        subscribe(new LegacyDiscordCommandEvents());
+        subscribe(new OutboundToDiscordEvents());
+        subscribe(new InboundToGameEvents());
 
         Bukkit.getPluginManager().registerEvents(new InboundToGameEvents(), host);
         Bukkit.getPluginManager().registerEvents(new OutboundToDiscordEvents(), host);
 
-        EvenMoreAddonAPI.get().registerCrateOpenListener(crateOpenListener);
+        EvenMoreAddonAPI.get().registerCrateOpenListener(crateOpenBatcher);
 
-        host.startDiscordServices(readyEvents);
+        host.startDiscordServices();
     }
 
-    private void sendCrateOpenNotification(CrateOpenRecord record) {
-        if (record == null || !DiscordSRV.isReady || host.getEvenMoreBootstrap() == null) {
+    /** Sends one message for a player's openings of one crate. */
+    private void sendCrateOpenNotification(List<CrateOpenRecord> batch) {
+        if (!DiscordSRV.isReady || host.getEvenMoreBootstrap() == null) {
             return;
         }
         YamlConfiguration cfg = host.getEvenMoreBootstrap().getConfig();
@@ -146,7 +177,7 @@ public final class DiscordSrvModule implements AddonModule {
         String titleTpl = cfg.getString("Modules.Crates.DiscordNotify.Title", "{Player} opened {Crate}!");
         String descTpl = cfg.getString("Modules.Crates.DiscordNotify.Description", "Won **{Reward}** ({Chance}%)");
 
-        Scheduler.runTaskAsynchronously(host, () -> {
+        AnimatedTooltipGifRenderer.getGifExecutor().execute(() -> {
             try {
                 TextChannel channel = resolveCrateChannel(channelKey);
                 if (channel == null) {
@@ -159,49 +190,69 @@ public final class DiscordSrvModule implements AddonModule {
                     embedColor = new Color(255, 105, 180);
                 }
 
-                String chanceText = record.getChance() > 0 ? new DecimalFormat("0.##").format(record.getChance()) : "?";
+                CrateOpenRecord record = batch.get(0);
+                boolean single = batch.size() == 1;
+                String cleanCrate = DiscordTextSanitizer.stripUnparsedMiniMessageTags(record.getCrateName());
+                String cleanReward = DiscordTextSanitizer.stripUnparsedMiniMessageTags(record.getRewardName());
                 String title = DiscordTextSanitizer.sanitizeEmbedTitle(
                         titleTpl.replace("{Player}", record.getPlayerName())
-                                .replace("{Crate}", record.getCrateName())
-                                .replace("{Reward}", record.getRewardName()),
-                        host.stripUnparsedMiniMessageTags
+                                .replace("{Crate}", cleanCrate)
+                                .replace("{Reward}", single ? cleanReward : batch.size() + " rewards"),
+                        true
                 );
                 String desc = DiscordTextSanitizer.sanitizeDescription(
-                        descTpl.replace("{Player}", record.getPlayerName())
-                                .replace("{Crate}", record.getCrateName())
-                                .replace("{Reward}", record.getRewardName())
-                                .replace("{Chance}", chanceText)
-                                .replace("{Provider}", record.getProviderId()),
-                        host.stripUnparsedMiniMessageTags
+                        CrateOpenBatcher.describe(batch, each -> descTpl.replace("{Player}", each.getPlayerName())
+                                .replace("{Crate}", DiscordTextSanitizer.stripUnparsedMiniMessageTags(each.getCrateName()))
+                                .replace("{Reward}", DiscordTextSanitizer.stripUnparsedMiniMessageTags(each.getRewardName()))
+                                .replace("{Chance}", each.getChance() > 0 ? new DecimalFormat("0.##").format(each.getChance()) : "?")
+                                .replace("{Provider}", each.getProviderId())),
+                        true
                 );
+                String footer = DiscordTextSanitizer.sanitizeFooter("Crate: " + cleanCrate + " • " + record.getProviderId(), true);
                 String avatarUrl = "https://mc-heads.net/avatar/" + record.getPlayerUuid() + "/64";
 
                 DiscordMessageContent content = new DiscordMessageContent(record.getPlayerName(), avatarUrl, embedColor);
                 content.setTitle(title);
                 content.addDescription(desc);
-                content.setFooter("Crate: " + record.getCrateName() + " • " + record.getProviderId());
+                content.setFooter(footer);
 
-                if (showItemImage && record.getRewardItem() != null && host.isResourceManagerReady()) {
+                // Pick best reward item to showcase (single reward, or rarest reward with an item in a batch)
+                CrateOpenRecord showcase = null;
+                if (showItemImage && host.isResourceManagerReady()) {
+                    for (CrateOpenRecord each : batch) {
+                        if (each.getRewardItem() == null) {
+                            continue;
+                        }
+                        if (showcase == null) {
+                            showcase = each;
+                        } else if (each.getChance() > 0 && (showcase.getChance() <= 0 || each.getChance() < showcase.getChance())) {
+                            showcase = each;
+                        }
+                    }
+                }
+                if (showcase != null && showcase.getRewardItem() != null) {
                     try {
-                        BufferedImage icon = ImageGeneration.getItemStackImage(record.getRewardItem(), null, host.itemAltAir, 48);
+                        BufferedImage icon = ImageGeneration.getItemStackImage(showcase.getRewardItem(), null, host.itemAltAir, 48);
                         if (icon != null) {
                             byte[] iconBytes = ImageUtils.toArray(icon);
                             content.addAttachment("Reward.png", iconBytes);
                             content.setThumbnail("attachment://Reward.png");
                         }
-                        DiscordToolTip tip = DiscordItemStackUtils.getToolTip(record.getRewardItem(), null, host.showAdvanceDetails);
+                        DiscordToolTip tip = DiscordItemStackUtils.getToolTip(showcase.getRewardItem(), null, host.showAdvanceDetails);
                         if (!tip.isHideTooltip() && (!tip.isBaseItem() || host.itemUseTooltipImageOnBaseItem)) {
-                            AnimatedTooltipGifRenderer.RenderedAttachment rendered = AnimatedTooltipGifRenderer.renderItemTooltip(tip.getComponents(), record.getRewardItem(), null);
+                            AnimatedTooltipGifRenderer.RenderedAttachment rendered = AnimatedTooltipGifRenderer.renderItemTooltip(tip.getComponents(), showcase.getRewardItem(), null);
                             String fileName = "RewardTooltip." + rendered.getExtension();
                             content.addAttachment(fileName, rendered.getData());
                             content.addImageUrl("attachment://" + fileName);
                         }
-                    } catch (Throwable ignored) {
+                    } catch (Throwable imgErr) {
+                        host.getLogger().warning("[EvenMoreAddon] Could not render crate reward image for '" + showcase.getRewardName() + "': " + imgErr.getMessage());
                     }
                 }
 
                 content.toJDAMessageRestAction(channel).queue();
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                host.getLogger().warning("[EvenMoreAddon] Failed to send crate-open Discord notification: " + t.getMessage());
             }
         });
     }
@@ -223,16 +274,6 @@ public final class DiscordSrvModule implements AddonModule {
         return DiscordSRV.getPlugin().getMainTextChannel();
     }
 
-    public static boolean isDiscordSrvReady() {
-        return DiscordSRV.isReady;
-    }
-
-    public static void triggerReady(Object readyEvents) {
-        if (readyEvents instanceof DiscordReadyEvents) {
-            ((DiscordReadyEvents) readyEvents).ready();
-        }
-    }
-
     @Override
     public void onReload() {
         host.reloadConfig();
@@ -241,14 +282,10 @@ public final class DiscordSrvModule implements AddonModule {
 
     @Override
     public void onDisable() {
-        EvenMoreAddonAPI.get().unregisterCrateOpenListener(crateOpenListener);
-        for (Object listener : discordSrvSubscriptions) {
-            try {
-                DiscordSRV.api.unsubscribe(listener);
-            } catch (Throwable ignored) {
-            }
-        }
-        discordSrvSubscriptions.clear();
+        EvenMoreAddonAPI.get().unregisterCrateOpenListener(crateOpenBatcher);
+        crateOpenBatcher.clear();
+        unsubscribeAll();
+        unregisterDiscordListeners(host);
 
         try {
             if (DiscordUtil.getJda() != null) {

@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -176,6 +177,10 @@ public final class EvenMoreAddonAPI {
         }
     }
 
+    public boolean unregisterAnimationPredicate(AnimationPredicate predicate) {
+        return predicate != null && animationPredicates.remove(predicate);
+    }
+
     public List<AnimationPredicate> getAnimationPredicates() {
         return Collections.unmodifiableList(animationPredicates);
     }
@@ -194,6 +199,20 @@ public final class EvenMoreAddonAPI {
 
     public Collection<ResourcePackProvider> getResourcePackProviders() {
         return Collections.unmodifiableCollection(resourcePackProviders.values());
+    }
+
+    // ---- Cleanup ----
+
+    /** Unregisters everything whose class was loaded by the given class loader, for example an unloaded module JAR. */
+    public void unregisterAll(ClassLoader loader) {
+        Predicate<Object> fromLoader = registered -> registered.getClass().getClassLoader() == loader;
+        modules.values().removeIf(fromLoader);
+        placeholderProviders.removeIf(fromLoader);
+        vaultProviders.values().removeIf(fromLoader);
+        crateProviders.values().removeIf(fromLoader);
+        crateOpenListeners.removeIf(fromLoader);
+        animationPredicates.removeIf(fromLoader);
+        resourcePackProviders.values().removeIf(fromLoader);
     }
 
 }

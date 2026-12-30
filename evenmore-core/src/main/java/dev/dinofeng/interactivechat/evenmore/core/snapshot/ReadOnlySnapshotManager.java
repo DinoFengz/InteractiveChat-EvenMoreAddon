@@ -88,8 +88,12 @@ public final class ReadOnlySnapshotManager implements Listener {
         return Math.min(54, Math.max(9, rounded));
     }
 
-    public String store(Inventory snapshot, long ttlSeconds) {
+    public String store(Inventory snapshot, String title, long ttlSeconds) {
         cleanupExpired();
+        // The click guard only knows PreviewHolder, so any other inventory (from the open API) is copied first
+        if (!(snapshot.getHolder() instanceof PreviewHolder)) {
+            snapshot = createReadOnlyClone(snapshot, title, "api");
+        }
         String id = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         long expiresAt = System.currentTimeMillis() + Math.max(10L, ttlSeconds) * 1000L;
         entries.put(id, new Entry(snapshot, expiresAt));
@@ -125,8 +129,14 @@ public final class ReadOnlySnapshotManager implements Listener {
         entries.entrySet().removeIf(e -> now > e.getValue().expiresAt);
     }
 
+    /** Also closes open previews: once the plugin is unloaded nothing cancels clicks in them any more. */
     public void clear() {
         entries.clear();
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (player.getOpenInventory().getTopInventory().getHolder() instanceof PreviewHolder) {
+                player.closeInventory();
+            }
+        }
     }
 
     public int size() {

@@ -3,7 +3,7 @@ package dev.dinofeng.interactivechat.evenmore.core.crate;
 import dev.dinofeng.interactivechat.evenmore.api.EvenMoreAddonAPI;
 import dev.dinofeng.interactivechat.evenmore.api.crate.CrateOpenRecord;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
@@ -13,6 +13,8 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 
 import java.lang.reflect.Method;
+import java.util.Collection;
+import java.util.regex.Pattern;
 
 /**
  * Registers reflection-based Bukkit event listeners for mainstream crate plugins
@@ -33,6 +35,15 @@ public final class CrateOpenEventBridge implements Listener {
     private static final String[] CRATE_RELOADED_EVENTS = new String[] {
             "com.hazebyte.crate.api.event.CrateClaimEvent"
     };
+
+    // Auto-strip all formatting formats: MiniMessage (including <!italic>, </!obfuscated>), §x hex, &#RRGGBB, bare #RRGGBB, legacy &/§ codes
+    private static final Pattern MINIMESSAGE_TAG_PATTERN = Pattern.compile(
+            "</?!?(?:[a-zA-Z_][a-zA-Z0-9_-]*(?::[^<>]*)?|#[0-9a-fA-F]{6})>"
+    );
+    private static final Pattern SECTION_HEX_PATTERN = Pattern.compile("(?i)[§&]x(?:[§&][0-9a-f]){6}");
+    private static final Pattern PREFIXED_HEX_PATTERN = Pattern.compile("(?i)[§&]#[0-9a-f]{6}");
+    private static final Pattern BARE_HEX_PREFIX_PATTERN = Pattern.compile("#[0-9a-fA-F]{6}(?=\\S)");
+    private static final Pattern LEGACY_CODE_PATTERN = Pattern.compile("(?i)[§&][0-9a-fk-or]");
 
     private final EvenMoreAddonAPI api;
 
@@ -104,8 +115,16 @@ public final class CrateOpenEventBridge implements Listener {
 
             Object reward = invokeNoArg(event, "getReward", "getPrize");
             String rewardName = extractString(reward, "getName", "getDisplayName", "getPrizeName", "getId", "getSectionName");
-            double chance = extractDouble(reward, "getWeight", "getChance");
-            ItemStack rewardItem = extractItem(reward, "getPreviewItem", "getPreview", "getDisplayItem", "getItem");
+            double chance = CrateChance.percent(crate, reward);
+
+            // Try multiple reward item getters (including NightItem / ItemProvider unwrapping & reward item lists)
+            ItemStack rewardItem = extractItemRecursive(reward,
+                    "getPreviewItem", "getPreview", "getDisplayItem", "getIcon", "getItem", "getItems", "getItemStack");
+            // Fallback to crate icon if reward has no item (e.g. pure money/command reward)
+            if (rewardItem == null) {
+                rewardItem = extractItemRecursive(crate,
+                        "getPreviewItem", "getRawItem", "getItem", "getBlockItem", "getIcon");
+            }
 
             if ((rewardName == null || rewardName.isEmpty()) && rewardItem != null && rewardItem.getItemMeta() != null && rewardItem.getItemMeta().hasDisplayName()) {
                 rewardName = rewardItem.getItemMeta().getDisplayName();
@@ -118,15 +137,67 @@ public final class CrateOpenEventBridge implements Listener {
                     providerId,
                     player.getUniqueId(),
                     player.getName(),
-                    strip(crateId),
-                    strip(crateName),
-                    strip(rewardName),
+                    stripAllFormatting(crateId),
+                    stripAllFormatting(crateName),
+                    stripAllFormatting(rewardName),
                     chance,
                     rewardItem
             );
             api.fireCrateOpen(record);
         } catch (Throwable ignored) {
         }
+    }
+
+    /**
+     * Unwraps ItemStack objects directly or via common wrapper types
+     * (e.g. ExcellentCrates NightItem / ItemProvider) and Collections.
+     */
+    public static ItemStack unwrapItemStack(Object candidate) {
+        if (candidate == null) {
+            return null;
+        }
+        if (candidate instanceof ItemStack) {
+            ItemStack stack = (ItemStack) candidate;
+            return stack.getType() == Material.AIR ? null : stack.clone();
+        }
+        if (candidate instanceof Collection<?>) {
+            for (Object elem : (Collection<?>) candidate) {
+                ItemStack unwrapped = unwrapItemStack(elem);
+                if (unwrapped != null) {
+                    return unwrapped;
+                }
+            }
+            return null;
+        }
+        // Try wrapper methods such as NightItem.getItemStack() / ItemProvider.build()
+        for (String method : new String[] {"getItemStack", "toItemStack", "asItemStack", "build", "getItem"}) {
+            try {
+                Method m = candidate.getClass().getMethod(method);
+                if (m.getParameterCount() == 0) {
+                    Object inner = m.invoke(candidate);
+                    if (inner != null && inner != candidate) {
+                        ItemStack unwrapped = unwrapItemStack(inner);
+                        if (unwrapped != null) {
+                            return unwrapped;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    public static String stripAllFormatting(String s) {
+        if (s == null || s.isEmpty()) {
+            return "";
+        }
+        String r = MINIMESSAGE_TAG_PATTERN.matcher(s).replaceAll("");
+        r = SECTION_HEX_PATTERN.matcher(r).replaceAll("");
+        r = PREFIXED_HEX_PATTERN.matcher(r).replaceAll("");
+        r = BARE_HEX_PREFIX_PATTERN.matcher(r).replaceAll("");
+        r = LEGACY_CODE_PATTERN.matcher(r).replaceAll("");
+        return r.trim();
     }
 
     private static Player extractPlayer(Event event) {
@@ -153,15 +224,27 @@ public final class CrateOpenEventBridge implements Listener {
         return res instanceof Number ? ((Number) res).doubleValue() : 0.0;
     }
 
-    private static ItemStack extractItem(Object obj, String... methodNames) {
+    private static ItemStack extractItemRecursive(Object obj, String... methodNames) {
         if (obj == null) {
             return null;
         }
-        Object res = invokeNoArg(obj, methodNames);
-        return res instanceof ItemStack ? ((ItemStack) res).clone() : null;
+        for (String method : methodNames) {
+            try {
+                Method m = obj.getClass().getMethod(method);
+                if (m.getParameterCount() == 0) {
+                    Object res = m.invoke(obj);
+                    ItemStack unwrapped = unwrapItemStack(res);
+                    if (unwrapped != null) {
+                        return unwrapped;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
     }
 
-    private static Object invokeNoArg(Object target, String... names) {
+    static Object invokeNoArg(Object target, String... names) {
         if (target == null) {
             return null;
         }
@@ -176,10 +259,6 @@ public final class CrateOpenEventBridge implements Listener {
             }
         }
         return null;
-    }
-
-    private static String strip(String s) {
-        return s == null ? "" : ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&', s));
     }
 
 }

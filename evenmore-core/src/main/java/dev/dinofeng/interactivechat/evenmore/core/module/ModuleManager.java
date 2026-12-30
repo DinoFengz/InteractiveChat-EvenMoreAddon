@@ -237,6 +237,7 @@ public final class ModuleManager {
         disableModule(id);
         records.remove(id.toLowerCase(Locale.ROOT));
         if (record.classLoader != null) {
+            api.unregisterAll(record.classLoader);
             try {
                 record.classLoader.close();
             } catch (Throwable ignored) {

@@ -1,5 +1,6 @@
 package dev.dinofeng.interactivechat.evenmore.core.bridge;
 
+import com.loohp.interactivechat.InteractiveChat;
 import com.loohp.interactivechat.api.events.PostPacketComponentProcessEvent;
 import com.loohp.interactivechat.libs.net.kyori.adventure.text.Component;
 import com.loohp.interactivechat.libs.net.kyori.adventure.text.TextReplacementConfig;
@@ -7,6 +8,7 @@ import com.loohp.interactivechat.libs.net.kyori.adventure.text.event.ClickEvent;
 import com.loohp.interactivechat.libs.net.kyori.adventure.text.event.HoverEvent;
 import com.loohp.interactivechat.libs.net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import com.loohp.interactivechat.libs.net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import com.loohp.interactivechat.registry.Registry;
 import dev.dinofeng.interactivechat.evenmore.api.EvenMoreAddonAPI;
 import dev.dinofeng.interactivechat.evenmore.api.placeholder.ChatPlaceholderContext;
 import dev.dinofeng.interactivechat.evenmore.api.placeholder.ChatPlaceholderProvider;
@@ -17,10 +19,12 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
@@ -34,25 +38,46 @@ import java.util.regex.Pattern;
  */
 public final class EvenMoreChatBridge implements Listener {
 
-    private static final class CachedSnapshot {
-        final String snapshotId;
-        final long createdAt;
+    // shortcut: fixed limit of different placeholders per message, make it an evenmore.yml setting if servers need another value
+    public static final int MAX_PLACEHOLDERS_PER_MESSAGE = 5;
 
-        CachedSnapshot(String snapshotId, long createdAt) {
+    public static final class ResolvedPlaceholder {
+        private final PlaceholderResult result;
+        private final String snapshotId;
+        private final long createdAt = System.currentTimeMillis();
+
+        private ResolvedPlaceholder(PlaceholderResult result, String snapshotId) {
+            this.result = result;
             this.snapshotId = snapshotId;
-            this.createdAt = createdAt;
+        }
+
+        /** Null if the provider left the text untouched. */
+        public PlaceholderResult getResult() {
+            return result;
         }
     }
 
     private final EvenMoreAddonAPI api;
     private final ReadOnlySnapshotManager snapshotManager;
     private final LongSupplier snapshotTtlSupplier;
-    private final Map<String, CachedSnapshot> recentSnapshots = new ConcurrentHashMap<>();
+    private final Map<String, ResolvedPlaceholder> recentResults = new ConcurrentHashMap<>();
 
     public EvenMoreChatBridge(EvenMoreAddonAPI api, ReadOnlySnapshotManager snapshotManager, LongSupplier snapshotTtlSupplier) {
         this.api = api;
         this.snapshotManager = snapshotManager;
         this.snapshotTtlSupplier = snapshotTtlSupplier;
+    }
+
+    /**
+     * InteractiveChat only marks the sender of messages that contain its own placeholders, so mark ours the same way.
+     * Must run after InteractiveChat's chat listener, which removes marks typed by players.
+     */
+    public void onChat(AsyncPlayerChatEvent event) {
+        String message = event.getMessage();
+        if (InteractiveChat.useAccurateSenderFinder && !Registry.ID_PATTERN.matcher(message).find()
+                && api.getPlaceholderProviders().stream().map(ChatPlaceholderProvider::getPattern).anyMatch(p -> p != null && p.matcher(message).find())) {
+            event.setMessage(message + " <chat=" + event.getPlayer().getUniqueId() + ">");
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH)
@@ -80,36 +105,24 @@ public final class EvenMoreChatBridge implements Listener {
         if (senderName == null) {
             senderName = "Player";
         }
-        final String finalSenderName = senderName;
 
-        long now = System.currentTimeMillis();
-        recentSnapshots.entrySet().removeIf(e -> now - e.getValue().createdAt > 1500L);
-
+        int remaining = MAX_PLACEHOLDERS_PER_MESSAGE;
         boolean changed = false;
         for (ChatPlaceholderProvider provider : providers) {
-            Pattern pattern = provider.getPattern();
-            if (pattern == null || !pattern.matcher(plain).find()) {
+            Map<String, ResolvedPlaceholder> resolved = resolve(provider, plain, senderUuid, senderName, onlineSender, false, remaining);
+            if (resolved.isEmpty()) {
                 continue;
             }
-            String perm = provider.getPermission();
-            if (perm != null && !perm.isEmpty() && onlineSender != null && !onlineSender.hasPermission(perm)) {
-                continue;
-            }
+            remaining -= resolved.size();
 
-            final String providerId = provider.getId();
             TextReplacementConfig config = TextReplacementConfig.builder()
-                    .match(pattern)
+                    .match(provider.getPattern())
                     .replacement((matchResult, builder) -> {
-                        Matcher matcher = pattern.matcher(matchResult.group(0));
-                        if (!matcher.matches()) {
+                        ResolvedPlaceholder found = resolved.get(matchResult.group(0));
+                        if (found == null || found.result == null) {
                             return builder;
                         }
-                        ChatPlaceholderContext ctx = new ChatPlaceholderContext(senderUuid, finalSenderName, onlineSender, matcher, false);
-                        Optional<PlaceholderResult> opt = provider.resolve(ctx);
-                        if (!opt.isPresent()) {
-                            return builder;
-                        }
-                        PlaceholderResult res = opt.get();
+                        PlaceholderResult res = found.result;
                         Component display = LegacyComponentSerializer.legacySection().deserialize(res.getDisplayText());
 
                         if (!res.getHoverLines().isEmpty()) {
@@ -123,17 +136,8 @@ public final class EvenMoreChatBridge implements Listener {
                             display = display.hoverEvent(HoverEvent.showText(hover));
                         }
 
-                        if (res.getPreviewInventory() != null) {
-                            String cacheKey = senderUuid + ":" + providerId + ":" + matchResult.group(0);
-                            CachedSnapshot cached = recentSnapshots.get(cacheKey);
-                            String snapshotId;
-                            if (cached != null) {
-                                snapshotId = cached.snapshotId;
-                            } else {
-                                snapshotId = snapshotManager.store(res.getPreviewInventory(), snapshotTtlSupplier.getAsLong());
-                                recentSnapshots.put(cacheKey, new CachedSnapshot(snapshotId, now));
-                            }
-                            display = display.clickEvent(ClickEvent.runCommand("/ema view " + snapshotId));
+                        if (found.snapshotId != null) {
+                            display = display.clickEvent(ClickEvent.runCommand("/ema view " + found.snapshotId));
                         }
                         return display;
                     })
@@ -152,8 +156,36 @@ public final class EvenMoreChatBridge implements Listener {
         }
     }
 
+    /**
+     * Resolves the provider's placeholders in a message, keyed by their text, at most {@code limit} different ones.
+     * Each is resolved once per 1.5 seconds, however often it is repeated and however many players receive it.
+     * Permissions can only be checked for a sender on this server, so for anyone else a required one counts as missing.
+     */
+    public Map<String, ResolvedPlaceholder> resolve(ChatPlaceholderProvider provider, String plain, UUID senderUuid, String senderName, Player onlineSender, boolean forDiscord, int limit) {
+        Pattern pattern = provider.getPattern();
+        String perm = provider.getPermission();
+        if (pattern == null || (perm != null && !perm.isEmpty() && (onlineSender == null || !onlineSender.hasPermission(perm)))) {
+            return Collections.emptyMap();
+        }
+        long now = System.currentTimeMillis();
+        recentResults.values().removeIf(e -> now - e.createdAt > 1500L);
+
+        Map<String, ResolvedPlaceholder> resolved = new LinkedHashMap<>();
+        Matcher matcher = pattern.matcher(plain);
+        while (resolved.size() < limit && matcher.find()) {
+            String text = matcher.group();
+            String cacheKey = senderUuid + ":" + provider.getId() + ":" + forDiscord + ":" + text;
+            resolved.put(text, recentResults.computeIfAbsent(cacheKey, key -> {
+                PlaceholderResult result = provider.resolve(new ChatPlaceholderContext(senderUuid, senderName, onlineSender, matcher, forDiscord)).orElse(null);
+                boolean clickable = !forDiscord && result != null && result.getPreviewInventory() != null;
+                return new ResolvedPlaceholder(result, clickable ? snapshotManager.store(result.getPreviewInventory(), result.getPreviewTitle(), snapshotTtlSupplier.getAsLong()) : null);
+            }));
+        }
+        return resolved;
+    }
+
     public void clearCache() {
-        recentSnapshots.clear();
+        recentResults.clear();
     }
 
 }

@@ -79,8 +79,7 @@ public final class CrazyCratesProvider implements CrateProvider {
             for (Object prize : (Collection<?>) prizes) {
                 idx++;
                 Object pName = invokeNoArg(prize, "getPrizeName", "getSectionName");
-                Object chanceObj = invokeNoArg(prize, "getChance", "getWeight");
-                double chance = chanceObj instanceof Number ? ((Number) chanceObj).doubleValue() : 0.0;
+                double chance = CrateChance.percent(crate, prize);
                 ItemStack preview = extractItem(invokeNoArg(prize, "getDisplayItem"), Material.PAPER);
                 rewards.add(new CrateRewardInfo(
                         "prize_" + idx,
