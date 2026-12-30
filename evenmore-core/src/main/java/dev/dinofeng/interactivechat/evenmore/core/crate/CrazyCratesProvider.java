@@ -1,3 +1,22 @@
+/*
+ * This file is part of InteractiveChat-EvenMoreAddon.
+ *
+ * Copyright (C) 2026. DinoFeng
+ * Copyright (C) 2026. Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 package dev.dinofeng.interactivechat.evenmore.core.crate;
 
 import java.lang.reflect.Method;
@@ -10,6 +29,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import dev.dinofeng.interactivechat.evenmore.core.util.ReflectionUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
@@ -130,66 +150,30 @@ public final class CrazyCratesProvider implements CrateProvider {
         return map;
     }
 
-    @SuppressWarnings("UseSpecificCatch")
     private Object getApi() {
         for (String cls : new String[] {
                 "com.crazycrew.crazycrates.api.CratesProvider",
                 "com.badbones69.crazycrates.api.CratesProvider"
         }) {
-            try {
-                Class<?> c = Class.forName(cls);
-                Method m = c.getMethod("api");
-                Object res = m.invoke(null);
-                if (res != null) {
-                    return res;
-                }
-            } catch (Throwable ignored) {
+            Object res = ReflectionUtils.invokeStaticNoArg(ReflectionUtils.findClass(cls), "api");
+            if (res != null) {
+                return res;
             }
         }
         return Bukkit.getPluginManager().getPlugin("CrazyCrates");
     }
 
-    @SuppressWarnings("UseSpecificCatch")
     private static Object invokeNoArg(Object target, String... names) {
-        if (target == null) {
-            return null;
-        }
-        for (String n : names) {
-            try {
-                Method m = target.getClass().getMethod(n);
-                Object res = m.invoke(target);
-                if (res != null) {
-                    return res;
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        return null;
+        return ReflectionUtils.invokeNoArg(target, names);
     }
 
-    @SuppressWarnings("UseSpecificCatch")
     private static Object invokeOneString(Object target, String arg, String... names) {
-        if (target == null) {
-            return null;
-        }
-        for (String n : names) {
-            try {
-                Method m = target.getClass().getMethod(n, String.class);
-                Object res = m.invoke(target, arg);
-                if (res != null) {
-                    return res;
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        return null;
+        return ReflectionUtils.invokeOneString(target, arg, names);
     }
 
     private static ItemStack extractItem(Object obj, Material fallback) {
-        if (obj instanceof ItemStack) {
-            return ((ItemStack) obj).clone();
-        }
-        return new ItemStack(fallback);
+        ItemStack unwrapped = ReflectionUtils.unwrapItemStack(obj);
+        return unwrapped != null ? unwrapped : new ItemStack(fallback);
     }
 
 }

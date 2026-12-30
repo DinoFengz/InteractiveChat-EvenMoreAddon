@@ -1,8 +1,9 @@
 /*
- * This file is part of InteractiveChatDiscordSrvAddonPlus.
+ * This file is part of InteractiveChat-EvenMoreAddon.
  *
  * Copyright (C) 2020 - 2025. LoohpJames <jamesloohp@gmail.com>
- * Copyright (C) 2020 - 2026. Contributors
+ * Copyright (C) 2020 - 2025. Contributors
+ * Copyright (C) 2026. DinoFeng
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -66,11 +67,42 @@ public final class DiscordTextSanitizer {
         if (input == null || input.isEmpty()) {
             return input;
         }
-        String result = MINIMESSAGE_TAG_PATTERN.matcher(input).replaceAll("");
-        result = SECTION_HEX_PATTERN.matcher(result).replaceAll("");
-        result = PREFIXED_HEX_PATTERN.matcher(result).replaceAll("");
-        result = BARE_HEX_PREFIX_PATTERN.matcher(result).replaceAll("");
-        result = LEGACY_CODE_PATTERN.matcher(result).replaceAll("");
+        // Single-pass fast path: skip all regexes when no formatting trigger chars exist
+        boolean hasAngle = false;
+        boolean hasHash = false;
+        boolean hasAmpOrSection = false;
+        for (int i = 0, len = input.length(); i < len; i++) {
+            char c = input.charAt(i);
+            if (c == '<') {
+                hasAngle = true;
+            } else if (c == '#') {
+                hasHash = true;
+            } else if (c == '&' || c == '§') {
+                hasAmpOrSection = true;
+            }
+            if (hasAngle && hasHash && hasAmpOrSection) {
+                break;
+            }
+        }
+        if (!hasAngle && !hasHash && !hasAmpOrSection) {
+            return input;
+        }
+        String result = input;
+        if (hasAngle) {
+            result = MINIMESSAGE_TAG_PATTERN.matcher(result).replaceAll("");
+        }
+        if (hasAmpOrSection) {
+            result = SECTION_HEX_PATTERN.matcher(result).replaceAll("");
+            if (hasHash) {
+                result = PREFIXED_HEX_PATTERN.matcher(result).replaceAll("");
+            }
+        }
+        if (hasHash) {
+            result = BARE_HEX_PREFIX_PATTERN.matcher(result).replaceAll("");
+        }
+        if (hasAmpOrSection) {
+            result = LEGACY_CODE_PATTERN.matcher(result).replaceAll("");
+        }
         return result.trim().isEmpty() ? input : result;
     }
 

@@ -3,6 +3,7 @@
  *
  * Copyright (C) 2020 - 2025. LoohpJames <jamesloohp@gmail.com>
  * Copyright (C) 2020 - 2025. Contributors
+ * Copyright (C) 2026. DinoFeng
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -295,7 +296,7 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
     public boolean showContainers = true;
     public int rendererThreads = -1;
 
-    // InteractiveChat-DiscordSRV-AddonPlus settings
+    // InteractiveChat-EvenMoreAddon Discord integration settings
     public boolean stripUnparsedMiniMessageTags = true;
     public boolean animatedGifEnabled = true;
     public boolean animatedGifObfuscatedText = true;
@@ -448,7 +449,7 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
                 getServer().getConsoleSender().sendMessage(ChatColor.RED + "[EvenMoreAddon] VERSION NOT COMPATIBLE WITH INSTALLED INTERACTIVECHAT VERSION!");
             }
         } else {
-            getServer().getConsoleSender().sendMessage(ChatColor.GREEN + "[EvenMoreAddon] DiscordSRV AddonPlus module enabled!");
+            getServer().getConsoleSender().sendMessage(ChatColor.GREEN + "[EvenMoreAddon] DiscordSRV integration module enabled!");
         }
         discordRuntimeInitialized = true;
     }

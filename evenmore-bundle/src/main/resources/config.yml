@@ -383,7 +383,7 @@ Debug:
 Options:
   Updater: true
 
-# InteractiveChat-DiscordSRV-AddonPlus enhancements
+# InteractiveChat-EvenMoreAddon enhancements
 Plus:
   # Strip unparsed MiniMessage tags (e.g. <bold>, <c:#FA8D13>, <obfuscated>) from Discord Embed titles/text
   StripUnparsedMiniMessageTags: true

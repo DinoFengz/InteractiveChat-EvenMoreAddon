@@ -3,7 +3,7 @@
 # InteractiveChat-EvenMoreAddon
 
 **An all-in-one, hot-pluggable addon bundle for InteractiveChat**  
-DiscordSRV AddonPlus · Animated GIF Tooltips · MiniMessage Gradient Rendering · Nexo / ItemsAdder Auto-Packs · PlayerVaultsX · Crates Notifications · Open API
+DiscordSRV Integration · Animated GIF Tooltips · MiniMessage Gradient Rendering · Nexo / ItemsAdder Auto-Packs · PlayerVaultsX · Crates Notifications · Open API
 
 <p>
   <a href="https://github.com/DinoFengz/InteractiveChat-EvenMoreAddon/actions"><img alt="Build Status" src="https://img.shields.io/github/actions/workflow/status/DinoFengz/InteractiveChat-EvenMoreAddon/build.yml?branch=main&style=flat-square&label=build"></a>
@@ -30,7 +30,7 @@ DiscordSRV AddonPlus · Animated GIF Tooltips · MiniMessage Gradient Rendering 
 
 | Module / Feature | Description |
 | :--- | :--- |
-| **💬 DiscordSRV AddonPlus** *(optional)* | Activates automatically only when **DiscordSRV** is installed. Fixes `Title cannot be longer than 256 characters`, safely strips unparsed tags from Discord text/titles, and relays InteractiveChat embeds cleanly. |
+| **💬 DiscordSRV Integration** *(optional)* | Activates automatically only when **DiscordSRV** is installed. Fixes `Title cannot be longer than 256 characters`, safely strips unparsed tags from Discord text/titles, and relays InteractiveChat embeds cleanly. |
 | **🎨 MiniMessage & Hex Auto-Parsing** | Auto-detects and parses raw MiniMessage tags (`<b>`, `<gradient:#...:#...>`, `<c:#RRGGBB>`, `<!italic>`, `<obfuscated>`) and hex codes (`&#RRGGBB`, `#RRGGBBtext`) into **real styled gradients, bold, and animated text** inside rendered tooltip images — and cleanly strips formatting from plain Discord text/headers. |
 | **🎞️ Zero-Jitter Animated GIF Tooltips** | Renders `&k` / `<obfuscated>` text (and custom API `AnimationPredicate`s) into looping GIFs (`ToolTip.gif`) using a **deterministic shared 256-color palette**, **locked crop bounds across frames** (0 px vertical/horizontal jitter), and a dedicated **low-priority async worker pool**. Falls back gracefully to PNG when static or oversized. |
 | **📦 Nexo & ItemsAdder Auto-Packs** | Auto-detects and loads local generated packs (`plugins/Nexo/pack/` and `plugins/ItemsAdder/output/generated.zip`, with URL fallback) and **automatically reloads textures** whenever Nexo or ItemsAdder finishes generating or reloading packs. |
@@ -38,6 +38,20 @@ DiscordSRV AddonPlus · Animated GIF Tooltips · MiniMessage Gradient Rendering 
 | **🎁 Crates Integration & Notifications** | Supports **ExcellentCrates**, **CrazyCrates**, and **CrateReloaded** (plus custom backends via API) to preview crate rewards/keys in chat and send **batched Discord embed notifications** when players open crates — automatically showcasing the rarest reward's icon & tooltip (including animated GIFs). |
 | **🔌 Full Hot-Plug Support** | Cleanly unregisters DiscordSRV subscriptions, JDA listeners, Bukkit listeners, services, scheduled tasks, `InteractiveChat` Config IDs, thread pools, and external classloaders on `onDisable()` — safe with **PlugMan/PlugManX**, plus hot-loading external addon JARs from `modules/`. |
 | **🧩 Open Developer API** | Clean Java API (`dev.dinofeng.interactivechat.evenmore.api`) to register custom chat placeholders, vault/crate providers, animated tooltip detectors, resource pack sources, and hot-loadable modules. |
+
+---
+
+## ⚡ Performance
+
+Hot paths are optimized with single-pass fast paths, cached reflection (`ReflectionUtils`), zero-boxing GIF palette lookup (`RgbIndexCache`), and a dedicated low-priority async GIF worker pool:
+
+| Benchmark (JDK 21, 200,000 ops) | Before | After | Speedup |
+| :--- | ---: | ---: | ---: |
+| Text sanitizer (plain text) | `166.37 ms` | **`13.41 ms`** | **12.4× faster** |
+| Text sanitizer (formatted text) | `471.51 ms` | **`386.44 ms`** | **1.22× faster** |
+| MiniMessage detection (plain tooltip lines) | `62.97 ms` | **`11.17 ms`** | **5.6× faster** |
+| Reflection lookup (cached miss fallback) | `403.82 ms` | **`36.30 ms`** | **11.1× faster** |
+| GIF encode (`400×240`, 10 frames, async) | — | **`81 ms`** (`41 KB`) | **0 ms main thread** |
 
 ---
 
@@ -51,7 +65,7 @@ flowchart LR
     CORE --> PV["playervaultx module"]
     CORE --> CR["crates module"]
     CORE --> EXT["modules/*.jar (Hot-Loaded)"]
-    EMA -. "optional" .-> DS["discordsrv module (AddonPlus + GIFs + Auto-Packs)"]
+    EMA -. "optional" .-> DS["discordsrv module (Embeds + GIFs + Auto-Packs)"]
 ```
 
 ---
@@ -60,14 +74,14 @@ flowchart LR
 
 1. **Remove** `InteractiveChatDiscordSrvAddon-*.jar` if currently installed.
 2. Install **[InteractiveChat](https://www.spigotmc.org/resources/75870/)** *(required)*.
-3. Place `InteractiveChat-EvenMoreAddon-1.0.0.jar` into `plugins/`.
+3. Place `InteractiveChat-EvenMoreAddon-*.jar` into `plugins/`.
 4. *(Optional)* Install any supported integrations:
    - `DiscordSRV` *(if absent, the `discordsrv` module is cleanly skipped while PlayerVaultsX, Crates, and the Open API stay active)*
    - `PlayerVaultsX`
    - `ExcellentCrates` · `CrazyCrates` · `CrateReloaded`
    - `Nexo` · `ItemsAdder` · `ImageFrame` · `CraftEngine`
 5. Start the server (or hot-load with PlugManX). Files generated in `plugins/InteractiveChatEvenMoreAddon/`:
-   - `config.yml` — DiscordSRV AddonPlus, GIF settings, Nexo/ItemsAdder auto-pack options, and embeds.
+   - `config.yml` — DiscordSRV integration, GIF settings, Nexo/ItemsAdder auto-pack options, and embeds.
    - `evenmore.yml` — Module toggles, placeholder regexes, crate notification format, snapshot TTL, and external module auto-loading.
    - `modules/` — Drop hot-pluggable third-party addon JARs here.
 
@@ -162,9 +176,13 @@ Drop the JAR into `plugins/InteractiveChatEvenMoreAddon/modules/` and run `/ema 
 
 ```text
 InteractiveChat-EvenMoreAddon/
+├── .github/workflows/build.yml
 ├── evenmore-api/     # Open Java API (dev.dinofeng.interactivechat.evenmore.api)
-├── evenmore-core/    # ModuleManager, ReadOnlySnapshotManager, PlayerVaultsX, Crates, /ema
-└── evenmore-bundle/  # Complete bundle (DiscordSRV AddonPlus, MiniMessage, GIFs, Nexo/IA, hot-plug)
+│   └── .../{animation, crate, module, placeholder, resourcepack, vault}/
+├── evenmore-core/    # Core runtime & built-in modules (dev.dinofeng.interactivechat.evenmore.core)
+│   └── .../{bridge, command, crate, module, snapshot, util, vault}/
+└── evenmore-bundle/  # Packaged bundle JAR (DiscordSRV module, MiniMessage, GIFs, Nexo/IA, hot-plug)
+    └── src/main/{java, resources}/
 ```
 
 ---
@@ -177,7 +195,7 @@ Requires **JDK 21** (compiled bytecode targets **Java 8** for wide server compat
 gradle clean test :evenmore-bundle:packageBundleJar
 ```
 
-Output JAR: `evenmore-bundle/build/libs/InteractiveChat-EvenMoreAddon-1.0.0.jar`
+Output JAR: `evenmore-bundle/build/libs/InteractiveChat-EvenMoreAddon-*.jar`
 
 ---
 

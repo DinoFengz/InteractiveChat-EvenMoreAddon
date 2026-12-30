@@ -1,7 +1,27 @@
+/*
+ * This file is part of InteractiveChat-EvenMoreAddon.
+ *
+ * Copyright (C) 2026. DinoFeng
+ * Copyright (C) 2026. Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 package dev.dinofeng.interactivechat.evenmore.core.crate;
 
 import dev.dinofeng.interactivechat.evenmore.api.EvenMoreAddonAPI;
 import dev.dinofeng.interactivechat.evenmore.api.crate.CrateOpenRecord;
+import dev.dinofeng.interactivechat.evenmore.core.util.ReflectionUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -148,44 +168,8 @@ public final class CrateOpenEventBridge implements Listener {
         }
     }
 
-    /**
-     * Unwraps ItemStack objects directly or via common wrapper types
-     * (e.g. ExcellentCrates NightItem / ItemProvider) and Collections.
-     */
     public static ItemStack unwrapItemStack(Object candidate) {
-        if (candidate == null) {
-            return null;
-        }
-        if (candidate instanceof ItemStack) {
-            ItemStack stack = (ItemStack) candidate;
-            return stack.getType() == Material.AIR ? null : stack.clone();
-        }
-        if (candidate instanceof Collection<?>) {
-            for (Object elem : (Collection<?>) candidate) {
-                ItemStack unwrapped = unwrapItemStack(elem);
-                if (unwrapped != null) {
-                    return unwrapped;
-                }
-            }
-            return null;
-        }
-        // Try wrapper methods such as NightItem.getItemStack() / ItemProvider.build()
-        for (String method : new String[] {"getItemStack", "toItemStack", "asItemStack", "build", "getItem"}) {
-            try {
-                Method m = candidate.getClass().getMethod(method);
-                if (m.getParameterCount() == 0) {
-                    Object inner = m.invoke(candidate);
-                    if (inner != null && inner != candidate) {
-                        ItemStack unwrapped = unwrapItemStack(inner);
-                        if (unwrapped != null) {
-                            return unwrapped;
-                        }
-                    }
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        return null;
+        return ReflectionUtils.unwrapItemStack(candidate);
     }
 
     public static String stripAllFormatting(String s) {
@@ -225,40 +209,11 @@ public final class CrateOpenEventBridge implements Listener {
     }
 
     private static ItemStack extractItemRecursive(Object obj, String... methodNames) {
-        if (obj == null) {
-            return null;
-        }
-        for (String method : methodNames) {
-            try {
-                Method m = obj.getClass().getMethod(method);
-                if (m.getParameterCount() == 0) {
-                    Object res = m.invoke(obj);
-                    ItemStack unwrapped = unwrapItemStack(res);
-                    if (unwrapped != null) {
-                        return unwrapped;
-                    }
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        return null;
+        return ReflectionUtils.extractItemRecursive(obj, methodNames);
     }
 
     static Object invokeNoArg(Object target, String... names) {
-        if (target == null) {
-            return null;
-        }
-        for (String name : names) {
-            try {
-                Method m = target.getClass().getMethod(name);
-                Object res = m.invoke(target);
-                if (res != null) {
-                    return res;
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        return null;
+        return ReflectionUtils.invokeNoArg(target, names);
     }
 
 }

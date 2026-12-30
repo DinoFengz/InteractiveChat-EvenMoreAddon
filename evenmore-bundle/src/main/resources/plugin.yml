@@ -4,7 +4,7 @@ main: com.loohp.interactivechatdiscordsrvaddon.InteractiveChatDiscordSrvAddon
 api-version: '1.13'
 folia-supported: true
 author: DinoFeng
-description: An addon bundle for InteractiveChat with DiscordSRV AddonPlus, animated GIF tooltips, Nexo/ItemsAdder auto-packs, PlayerVaultsX, Crates, and an open hot-pluggable API.
+description: An all-in-one hot-pluggable addon bundle for InteractiveChat with optional DiscordSRV integration, animated GIF tooltips, MiniMessage rendering, Nexo/ItemsAdder auto-packs, PlayerVaultsX, Crates, and an open API.
 provides: [InteractiveChatDiscordSrvAddon]
 depend: [InteractiveChat]
 softdepend: [DiscordSRV, ItemsAdder, Nexo, ImageFrame, CraftEngine, PlayerVaults, PlayerVaultsX, ExcellentCrates, CrazyCrates, CrateReloaded]

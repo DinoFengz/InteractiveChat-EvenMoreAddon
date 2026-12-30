@@ -1,8 +1,28 @@
+/*
+ * This file is part of InteractiveChat-EvenMoreAddon.
+ *
+ * Copyright (C) 2026. DinoFeng
+ * Copyright (C) 2026. Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 package dev.dinofeng.interactivechat.evenmore.core.crate;
 
 import dev.dinofeng.interactivechat.evenmore.api.crate.CrateInfo;
 import dev.dinofeng.interactivechat.evenmore.api.crate.CrateProvider;
 import dev.dinofeng.interactivechat.evenmore.api.crate.CrateRewardInfo;
+import dev.dinofeng.interactivechat.evenmore.core.util.ReflectionUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
@@ -90,54 +110,21 @@ public final class CrateReloadedProvider implements CrateProvider {
     }
 
     private Object getCrateController() {
-        try {
-            Class<?> api = Class.forName("com.hazebyte.crate.api.CrateAPI");
-            Method m = api.getMethod("getCrateController");
-            return m.invoke(null);
-        } catch (Throwable ignored) {
-            return null;
-        }
+        Class<?> api = ReflectionUtils.findClass("com.hazebyte.crate.api.CrateAPI");
+        return ReflectionUtils.invokeStaticNoArg(api, "getCrateController");
     }
 
     private static Object invokeNoArg(Object target, String... names) {
-        if (target == null) {
-            return null;
-        }
-        for (String n : names) {
-            try {
-                Method m = target.getClass().getMethod(n);
-                Object res = m.invoke(target);
-                if (res != null) {
-                    return res;
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        return null;
+        return ReflectionUtils.invokeNoArg(target, names);
     }
 
     private static Object invokeOneString(Object target, String arg, String... names) {
-        if (target == null) {
-            return null;
-        }
-        for (String n : names) {
-            try {
-                Method m = target.getClass().getMethod(n, String.class);
-                Object res = m.invoke(target, arg);
-                if (res != null) {
-                    return res;
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        return null;
+        return ReflectionUtils.invokeOneString(target, arg, names);
     }
 
     private static ItemStack extractItem(Object obj, Material fallback) {
-        if (obj instanceof ItemStack) {
-            return ((ItemStack) obj).clone();
-        }
-        return new ItemStack(fallback);
+        ItemStack unwrapped = ReflectionUtils.unwrapItemStack(obj);
+        return unwrapped != null ? unwrapped : new ItemStack(fallback);
     }
 
 }

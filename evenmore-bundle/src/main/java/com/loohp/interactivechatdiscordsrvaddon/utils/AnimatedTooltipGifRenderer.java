@@ -1,8 +1,9 @@
 /*
- * This file is part of InteractiveChatDiscordSrvAddonPlus.
+ * This file is part of InteractiveChat-EvenMoreAddon.
  *
  * Copyright (C) 2020 - 2025. LoohpJames <jamesloohp@gmail.com>
- * Copyright (C) 2020 - 2026. Contributors
+ * Copyright (C) 2020 - 2025. Contributors
+ * Copyright (C) 2026. DinoFeng
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -227,8 +228,8 @@ public final class AnimatedTooltipGifRenderer {
         // Build ONE shared deterministic palette across all frames (no flickering!)
         IndexColorModel sharedPalette = buildSharedGlobalPalette(normalized);
 
-        // Nearest-color cache so mapping stays super fast AND strictly deterministic
-        Map<Integer, Byte> rgbToIndexCache = new HashMap<>(1024);
+        // Zero-box direct-mapped RGB -> palette index cache shared across all frames
+        RgbIndexCache rgbCache = new RgbIndexCache();
         int delayCs = Math.max(2, Math.round(delayMs / 10.0f));
 
         Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("gif");
@@ -244,7 +245,7 @@ public final class AnimatedTooltipGifRenderer {
             writer.prepareWriteSequence(streamMeta);
 
             for (int i = 0; i < normalized.size(); i++) {
-                BufferedImage indexed = mapToSharedPalette(normalized.get(i), sharedPalette, rgbToIndexCache);
+                BufferedImage indexed = mapToSharedPalette(normalized.get(i), sharedPalette, rgbCache);
                 IIOMetadata meta = buildFrameMetadata(writer, param, indexed, sharedPalette, delayCs, i == 0);
                 writer.writeToSequence(new IIOImage(indexed, null, meta), param);
             }
@@ -342,7 +343,29 @@ public final class AnimatedTooltipGifRenderer {
         return node;
     }
 
-    private static BufferedImage mapToSharedPalette(BufferedImage argb, IndexColorModel palette, Map<Integer, Byte> cache) {
+    private static final class RgbIndexCache {
+        private static final int SIZE = 4096;
+        private static final int MASK = SIZE - 1;
+        private final int[] keys = new int[SIZE];
+        private final byte[] vals = new byte[SIZE];
+
+        RgbIndexCache() {
+            java.util.Arrays.fill(keys, -1);
+        }
+
+        int get(int rgb) {
+            int slot = ((rgb * 0x9E3779B1) >>> 20) & MASK;
+            return keys[slot] == rgb ? (vals[slot] & 0xFF) : -1;
+        }
+
+        void put(int rgb, byte index) {
+            int slot = ((rgb * 0x9E3779B1) >>> 20) & MASK;
+            keys[slot] = rgb;
+            vals[slot] = index;
+        }
+    }
+
+    private static BufferedImage mapToSharedPalette(BufferedImage argb, IndexColorModel palette, RgbIndexCache cache) {
         int w = argb.getWidth();
         int h = argb.getHeight();
         BufferedImage indexed = new BufferedImage(w, h, BufferedImage.TYPE_BYTE_INDEXED, palette);
@@ -361,15 +384,14 @@ public final class AnimatedTooltipGifRenderer {
 
         for (int p = 0; p < srcPixels.length; p++) {
             int argbVal = srcPixels[p];
-            int alpha = (argbVal >>> 24) & 0xFF;
-            if (alpha < ALPHA_THRESHOLD) {
-                outPixels[p] = 0; // transparent index
+            if (((argbVal >>> 24) & 0xFF) < ALPHA_THRESHOLD) {
+                outPixels[p] = 0;
                 continue;
             }
             int rgb = argbVal & 0xFFFFFF;
-            Byte cached = cache.get(rgb);
-            if (cached != null) {
-                outPixels[p] = cached;
+            int cached = cache.get(rgb);
+            if (cached >= 0) {
+                outPixels[p] = (byte) cached;
                 continue;
             }
             int r = (rgb >>> 16) & 0xFF;

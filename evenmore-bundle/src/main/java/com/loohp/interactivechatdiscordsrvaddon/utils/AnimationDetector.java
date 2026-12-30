@@ -1,8 +1,9 @@
 /*
- * This file is part of InteractiveChatDiscordSrvAddonPlus.
+ * This file is part of InteractiveChat-EvenMoreAddon.
  *
  * Copyright (C) 2020 - 2025. LoohpJames <jamesloohp@gmail.com>
- * Copyright (C) 2020 - 2026. Contributors
+ * Copyright (C) 2020 - 2025. Contributors
+ * Copyright (C) 2026. DinoFeng
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
