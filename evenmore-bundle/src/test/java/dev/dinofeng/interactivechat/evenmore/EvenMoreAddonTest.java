@@ -68,6 +68,20 @@ public class EvenMoreAddonTest {
     }
 
     @Test
+    public void testMiniMessageComponentNormalizerForTooltips() {
+        String zangetsu = "<b><gradient:#FFFFFF:#CA9B9B:#9B5656:#7E2C2C:#5D1212:#420000>Zangetsu</gradient></b>";
+        Component normalized = com.loohp.interactivechatdiscordsrvaddon.utils.MiniMessageComponentNormalizer.normalize(Component.text(zangetsu));
+        String plain = com.loohp.interactivechat.libs.net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(normalized);
+        assertEquals("Zangetsu", plain);
+
+        // Also parses bare hex gradients outside tags without breaking <gradient:...>
+        String bareHex = "#00F4FBv#17F0F6o#2EEBF1t#44E7ECe";
+        Component normHex = com.loohp.interactivechatdiscordsrvaddon.utils.MiniMessageComponentNormalizer.normalize(Component.text(bareHex));
+        String plainHex = com.loohp.interactivechat.libs.net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(normHex);
+        assertEquals("vote", plainHex);
+    }
+
+    @Test
     public void testAnimationDetectorAndCustomApiPredicate() {
         EvenMoreAddonAPI api = new EvenMoreAddonAPI();
         EvenMoreAddonAPI.setInstance(api);
