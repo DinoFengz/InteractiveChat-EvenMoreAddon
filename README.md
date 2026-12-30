@@ -1,6 +1,6 @@
 <div align="center">
 
-# InteractiveChat-EvenMoreAddon
+# InteractiveChat-EvenMoreAddon (WIP)
 
 **An all-in-one, hot-pluggable addon bundle for InteractiveChat**  
 DiscordSRV Integration · Animated GIF Tooltips · MiniMessage Gradient Rendering · Nexo / ItemsAdder Auto-Packs · PlayerVaultsX · Crates Notifications · Open API
