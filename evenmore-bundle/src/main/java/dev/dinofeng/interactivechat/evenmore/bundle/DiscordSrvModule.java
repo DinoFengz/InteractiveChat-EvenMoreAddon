@@ -78,7 +78,13 @@ public final class DiscordSrvModule implements AddonModule {
 
     public void onLoadPhase() {
         if (!intentRequested) {
-            DiscordSRV.api.requireIntent(GatewayIntent.GUILD_MESSAGE_REACTIONS);
+            if (!DiscordSRV.isReady) {
+                try {
+                    DiscordSRV.api.requireIntent(GatewayIntent.GUILD_MESSAGE_REACTIONS);
+                } catch (IllegalStateException ignored) {
+                    // Hot-loaded after JDA already initialized
+                }
+            }
             commandEvents = new DiscordCommandEvents();
             subscribe(commandEvents);
             intentRequested = true;

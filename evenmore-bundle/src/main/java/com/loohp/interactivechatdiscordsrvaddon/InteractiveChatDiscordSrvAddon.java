@@ -373,6 +373,9 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
         AssetsDownloader.loadLibraries(getDataFolder());
 
         try {
+            if (Config.getConfig(CONFIG_ID) != null) {
+                Config.unloadConfig(CONFIG_ID, false);
+            }
             Config.loadConfig(CONFIG_ID, new File(getDataFolder(), "config.yml"), getClass().getClassLoader().getResourceAsStream("config.yml"), getClass().getClassLoader().getResourceAsStream("config.yml"), true);
         } catch (IOException e) {
             e.printStackTrace();
@@ -503,6 +506,12 @@ public class InteractiveChatDiscordSrvAddon extends JavaPlugin implements Listen
             } catch (Throwable ignored) {
             }
             resourceManager = null;
+        }
+        try {
+            if (Config.getConfig(CONFIG_ID) != null) {
+                Config.unloadConfig(CONFIG_ID, false);
+            }
+        } catch (Throwable ignored) {
         }
         isReady = false;
         itemsAdderHook = false;
