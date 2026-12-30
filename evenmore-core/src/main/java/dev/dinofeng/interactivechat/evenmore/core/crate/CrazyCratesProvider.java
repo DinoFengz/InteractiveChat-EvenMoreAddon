@@ -1,13 +1,5 @@
 package dev.dinofeng.interactivechat.evenmore.core.crate;
 
-import dev.dinofeng.interactivechat.evenmore.api.crate.CrateInfo;
-import dev.dinofeng.interactivechat.evenmore.api.crate.CrateProvider;
-import dev.dinofeng.interactivechat.evenmore.api.crate.CrateRewardInfo;
-import org.bukkit.Bukkit;
-import org.bukkit.Material;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.plugin.Plugin;
-
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -17,6 +9,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.Plugin;
+
+import dev.dinofeng.interactivechat.evenmore.api.crate.CrateInfo;
+import dev.dinofeng.interactivechat.evenmore.api.crate.CrateProvider;
+import dev.dinofeng.interactivechat.evenmore.api.crate.CrateRewardInfo;
 
 /**
  * Reflection bridge for CrazyCrates (supports modern CratesProvider.api() and legacy API).
@@ -129,6 +130,7 @@ public final class CrazyCratesProvider implements CrateProvider {
         return map;
     }
 
+    @SuppressWarnings("UseSpecificCatch")
     private Object getApi() {
         for (String cls : new String[] {
                 "com.crazycrew.crazycrates.api.CratesProvider",
@@ -147,6 +149,7 @@ public final class CrazyCratesProvider implements CrateProvider {
         return Bukkit.getPluginManager().getPlugin("CrazyCrates");
     }
 
+    @SuppressWarnings("UseSpecificCatch")
     private static Object invokeNoArg(Object target, String... names) {
         if (target == null) {
             return null;
@@ -164,6 +167,7 @@ public final class CrazyCratesProvider implements CrateProvider {
         return null;
     }
 
+    @SuppressWarnings("UseSpecificCatch")
     private static Object invokeOneString(Object target, String arg, String... names) {
         if (target == null) {
             return null;
