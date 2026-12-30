@@ -171,7 +171,9 @@ public final class AnimatedTooltipGifRenderer {
 
     public static RenderedAttachment tryRenderGif(int frameCount, int delayMs, int maxFileSizeBytes, IntFunction<BufferedImage> frameSupplier) {
         List<BufferedImage> frames = new ArrayList<>(frameCount);
+        int[] fixedBounds = new int[] {-1, 0, 0, 0, 0};
         MinecraftFont.setAnimatedFrameMode(true);
+        ImageGeneration.setFixedToolTipBounds(fixedBounds);
         try {
             for (int i = 0; i < frameCount; i++) {
                 BufferedImage raw = frameSupplier.apply(i);
@@ -182,6 +184,7 @@ public final class AnimatedTooltipGifRenderer {
         } catch (Throwable ignored) {
             return null;
         } finally {
+            ImageGeneration.setFixedToolTipBounds(null);
             MinecraftFont.setAnimatedFrameMode(false);
         }
 
